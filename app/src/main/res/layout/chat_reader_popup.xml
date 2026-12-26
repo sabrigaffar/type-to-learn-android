@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/chatPopupRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_voice_panel"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="10dp"
+    android:layoutDirection="ltr">
+
+    <!-- Header Controls: Prev/Next Copied Message + Indicator + Show Original + Speak -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="6dp">
+
+        <TextView
+            android:id="@+id/btnChatPrev"
+            android:layout_width="28dp"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:gravity="center"
+            android:text="◀"
+            android:textColor="#CBD5E1"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/tvChatMsgIndex"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:gravity="center"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="ترجمة الرسالة"
+            android:textColor="#38BDF8"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnChatNext"
+            android:layout_width="28dp"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:gravity="center"
+            android:text="▶"
+            android:textColor="#CBD5E1"
+            android:textSize="11sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnChatToggleOriginal"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:gravity="center"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="الأصل"
+            android:textColor="#CBD5E1"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:layout_marginEnd="5dp" />
+
+        <ImageView
+            android:id="@+id/btnChatSpeak"
+            android:layout_width="28dp"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:padding="4dp"
+            android:src="@drawable/ic_volume"
+            android:contentDescription="Speak Message" />
+    </LinearLayout>
+
+    <!-- Scrollable Translation Content -->
+    <ScrollView
+        android:id="@+id/chatScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvChatTranslated"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="جاري الترجمة..."
+                android:textColor="#F8FAFC"
+                android:textSize="15sp"
+                android:lineSpacingExtra="3dp"
+                android:textDirection="anyRtl" />
+
+            <View
+                android:id="@+id/chatOriginalDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#243552"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="6dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvChatOriginal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#94A3B8"
+                android:textSize="12.5sp"
+                android:lineSpacingExtra="2dp"
+                android:textDirection="anyRtl"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Subtle Dismiss Hint -->
+    <TextView
+        android:id="@+id/tvChatDismissHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:text="اضغط في أي مكان فارغ للإغلاق"
+        android:textColor="#64748B"
+        android:textSize="10sp" />
+
+</LinearLayout>
