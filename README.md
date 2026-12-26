@@ -3,7 +3,7 @@
 **Learn languages actively while chatting on Android!** A professional, sleek dark-mode custom keyboard built in Kotlin that translates your words from Arabic (or 7 other languages) into English instantaneously as you press **Space** — working inside WhatsApp, Telegram, Messenger, Gemini, and every app on your phone.
 
 > **Developed by:** `Eng / sabri Ga3far`  
-> **Version:** `1.0.0`  
+> **Version:** `1.4.0`  
 > **License:** `GNU GPL-3.0`  
 > **Google Play Ready:** Built as a clean Android InputMethodService (IME) — no Accessibility Service restrictions!
 
@@ -25,9 +25,9 @@
 ## 🏗️ Automatic APK Build via GitHub Actions (No Android Studio Needed!)
 
 1. Create a new repository on GitHub (e.g., `type-to-learn-android`).
-2. Extract `type-to-learn-android-v1.0.zip` and upload all files (including the `.github/workflows/build-apk.yml` folder).
+2. Extract `type-to-learn-android-v1.4.0.zip` and upload all files (including the `.github/workflows/build-apk.yml` folder).
 3. Open the **Actions** tab on GitHub — the **Build Android APK** workflow runs automatically in ~2 minutes.
-4. Click the completed run and download **`TypeToLearn-Keyboard-v1.0.0-APK`** directly to your Android phone!
+4. Click the completed run and download **`TypeToLearn-Keyboard-v1.4.0.1-APK`** directly to your Android phone!
 
 ---
 
@@ -44,7 +44,7 @@
 **تعلّم الإنجليزية وأنت تتحدث يومياً على واتساب وتليجرام وفيسبوك!** لوحة مفاتيح ذكية واحترافية للأندرويد مكتوبة بلغة **Kotlin**، تترجم كلماتك فورياً بمجرد ضغط **مسافة**، وتعمل بسلاسة داخل جميع التطبيقات وجاهزة للنشر على **Google Play** أو **GitHub**.
 
 > **تطوير:** `Eng / sabri Ga3far`  
-> **الإصدار:** `1.0.0`  
+> **الإصدار:** `1.4.0`  
 > **الرخصة:** `GNU GPL-3.0`
 
 ### ✨ أبرز المميزات
@@ -59,8 +59,8 @@
 
 ### 🏗️ بناء ملف الـ APK تلقائياً عبر GitHub (بدون تثبيت Android Studio)
 1. أنشئ مستودعاً جديداً على GitHub باسم `type-to-learn-android`.
-2. فك ضغط `type-to-learn-android-v1.0.zip` وارفع كل الملفات والمجلدات (تأكد من وجود مجلد `.github`).
-3. ادخل على تبويب **Actions** في GitHub، ستجد عملية بناء الـ APK تعمل تلقائياً وخلال دقيقتين ستظهر لك النسخة الجاهزة للتحميل `TypeToLearn-Keyboard-v1.0.0-APK` لتثبيتها على هاتفك مباشرة!
+2. فك ضغط `type-to-learn-android-v1.4.0.zip` وارفع كل الملفات والمجلدات (تأكد من وجود مجلد `.github`).
+3. ادخل على تبويب **Actions** في GitHub، ستجد عملية بناء الـ APK تعمل تلقائياً وخلال دقيقتين ستظهر لك النسخة الجاهزة للتحميل `TypeToLearn-Keyboard-v1.4.0.1-APK` لتثبيتها على هاتفك مباشرة!
 
 ### ☕ ادعم المطور
 - **إنستاباي (InstaPay):** `sabrigaafar@instapay`

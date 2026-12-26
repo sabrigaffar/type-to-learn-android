@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import com.sabriga3far.typetolearn.accessibility.ChatReaderAccessibilityService
 import com.sabriga3far.typetolearn.data.InstantDictionary
 import com.sabriga3far.typetolearn.data.StorageManager
 import com.sabriga3far.typetolearn.engine.AudioPlayer
@@ -55,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSetupStatus: TextView
     private lateinit var setupCard: LinearLayout
     private lateinit var btnMicPermission: Button
+    private lateinit var btnAccessibilitySetup: Button
     private var closeAfterMicGrant = false
     private lateinit var tvOfflineStats: TextView
     private lateinit var ignoreListContainer: LinearLayout
@@ -122,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         tvSetupStatus = findViewById(R.id.tvSetupStatus)
         setupCard = findViewById(R.id.setupCard)
         btnMicPermission = findViewById(R.id.btnMicPermission)
+        btnAccessibilitySetup = findViewById(R.id.btnAccessibilitySetup)
         tvOfflineStats = findViewById(R.id.tvOfflineStats)
         ignoreListContainer = findViewById(R.id.ignoreListContainer)
         wordsListContainer = findViewById(R.id.wordsListContainer)
@@ -159,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         updateKeyboardStatus()
         updateMicPermissionButton()
+        updateAccessibilityButton()
         refreshStats()
         renderWordsList(etWordSearch.text.toString())
     }
@@ -209,7 +213,29 @@ class MainActivity : AppCompatActivity() {
                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
+        btnAccessibilitySetup.setOnClickListener {
+            if (ChatReaderAccessibilityService.isServiceEnabled(this)) {
+                Toast.makeText(this, "✅ قراءة وترجمة المحادثات مفعّلة بالفعل", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "فعّل خيار (Type to Learn — قارئ المحادثات)", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
         updateMicPermissionButton()
+        updateAccessibilityButton()
+    }
+
+    private fun updateAccessibilityButton() {
+        val enabled = ChatReaderAccessibilityService.isServiceEnabled(this)
+        if (enabled) {
+            btnAccessibilitySetup.text = "✅ قراءة وترجمة المحادثات مفعّلة"
+            btnAccessibilitySetup.setBackgroundResource(R.drawable.bg_pill_active)
+            btnAccessibilitySetup.setTextColor(Color.parseColor("#4ADE80"))
+        } else {
+            btnAccessibilitySetup.text = "💬 تفعيل قراءة وترجمة المحادثات (واتساب وغيره)"
+            btnAccessibilitySetup.setBackgroundResource(R.drawable.bg_pill_inactive)
+            btnAccessibilitySetup.setTextColor(Color.parseColor("#38BDF8"))
+        }
     }
 
     private fun updateMicPermissionButton() {

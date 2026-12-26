@@ -35,7 +35,9 @@ import android.text.style.ForegroundColorSpan
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import android.provider.Settings
 import com.sabriga3far.typetolearn.MainActivity
+import com.sabriga3far.typetolearn.accessibility.ChatReaderAccessibilityService
 import com.sabriga3far.typetolearn.R
 import com.sabriga3far.typetolearn.data.InstantDictionary
 import com.sabriga3far.typetolearn.data.StorageManager
@@ -121,10 +123,17 @@ class TypeToLearnIME : InputMethodService() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var isBackspaceHeld = false
 
-    // Floating Popups: Key Preview & Long-Press Alternates Strip
+    // Floating Popups: Key Preview, Long-Press Alternates Strip & Chat Reader Translation Popup
     private var previewPopup: PopupWindow? = null
     private var previewTextView: TextView? = null
     private var alternatesPopup: PopupWindow? = null
+    private var chatReaderPopup: PopupWindow? = null
+    private var chatMessages: List<String> = emptyList()
+    private var chatMessageIndex: Int = 0
+    private var chatShowOriginal: Boolean = false
+    private var chatCurrentOriginal: String = ""
+    private var chatCurrentLang: String = "en"
+    private var chatPopupRequestId: Int = 0
 
     private val repeatBackspaceRunnable = object : Runnable {
         override fun run() {
@@ -267,6 +276,16 @@ class TypeToLearnIME : InputMethodService() {
             val word = lastTranslatedWord
             if (!word.isNullOrEmpty()) {
                 audioPlayer.speak(word, lastSpeakLang, imeScope)
+            }
+        }
+
+        // Read & Translate Last Chat Message Button
+        view.findViewById<ImageView>(R.id.btnReadChat)?.setOnClickListener {
+            vibrateLight()
+            if (chatReaderPopup?.isShowing == true) {
+                dismissChatReaderPopup()
+            } else {
+                openChatReaderPopup()
             }
         }
 
@@ -526,6 +545,7 @@ class TypeToLearnIME : InputMethodService() {
     private fun dismissPopups() {
         hideKeyPreview()
         dismissAlternatesPopup()
+        dismissChatReaderPopup()
     }
 
     private fun updateToolbarState() {
@@ -957,6 +977,7 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun commitCharacterKey(ch: String) {
+        dismissChatReaderPopup()
         if (isVoicePanelOpen) {
             insertTextInVoiceDraft(ch, pauseMic = true)
         } else {
@@ -991,6 +1012,7 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun handleSpecialKey(keyId: String) {
+        dismissChatReaderPopup()
         val ic = currentInputConnection ?: return
         when (keyId) {
             "SPACE" -> handleSpaceWithInstantTranslation()
@@ -1667,6 +1689,203 @@ class TypeToLearnIME : InputMethodService() {
             "ru" -> "ru-RU"
             else -> "en-US"
         }
+    }
+
+
+    // Core Feature 6: Floating Conversation Reader & Translator Popup (Closes on tapping ANY empty space!)
+    private fun openChatReaderPopup() {
+        val root = rootView ?: return
+        if (root.windowToken == null) return
+
+        dismissAlternatesPopup()
+        hideKeyPreview()
+        dismissChatReaderPopup()
+
+        if (isVoicePanelOpen) {
+            pauseVoiceListening()
+        }
+
+        val popupView = layoutInflater.inflate(R.layout.chat_reader_popup, null)
+        val btnPrev = popupView.findViewById<TextView>(R.id.btnChatPrev)
+        val btnNext = popupView.findViewById<TextView>(R.id.btnChatNext)
+        val tvIndex = popupView.findViewById<TextView>(R.id.tvChatMsgIndex)
+        val btnToggleOrig = popupView.findViewById<TextView>(R.id.btnChatToggleOriginal)
+        val btnSpeak = popupView.findViewById<ImageView>(R.id.btnChatSpeak)
+        val tvTranslated = popupView.findViewById<TextView>(R.id.tvChatTranslated)
+        val origDivider = popupView.findViewById<View>(R.id.chatOriginalDivider)
+        val tvOriginal = popupView.findViewById<TextView>(R.id.tvChatOriginal)
+        val btnEnableAcc = popupView.findViewById<TextView>(R.id.btnEnableAccessibilityFromPopup)
+        val scroll = popupView.findViewById<ScrollView>(R.id.chatScroll)
+
+        val maxScrollHeight = dpToPx(150)
+
+        fun updateOriginalVisibility() {
+            val show = chatShowOriginal && chatCurrentOriginal.isNotBlank()
+            origDivider.visibility = if (show) View.VISIBLE else View.GONE
+            tvOriginal.visibility = if (show) View.VISIBLE else View.GONE
+            btnToggleOrig.setBackgroundResource(if (chatShowOriginal) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive)
+            btnToggleOrig.setTextColor(Color.parseColor(if (chatShowOriginal) "#38BDF8" else "#CBD5E1"))
+        }
+
+        fun loadMessageAt(index: Int) {
+            if (chatMessages.isEmpty()) return
+            val safeIdx = index.coerceIn(0, chatMessages.size - 1)
+            chatMessageIndex = safeIdx
+            val msg = chatMessages[safeIdx]
+            chatCurrentOriginal = msg
+
+            val isLast = safeIdx == chatMessages.size - 1
+            tvIndex.text = if (isLast) "آخر رسالة (${safeIdx + 1}/${chatMessages.size})" else "رسالة ${safeIdx + 1}/${chatMessages.size}"
+            btnPrev.alpha = if (safeIdx > 0) 1f else 0.35f
+            btnNext.alpha = if (safeIdx < chatMessages.size - 1) 1f else 0.35f
+
+            tvOriginal.text = msg
+            updateOriginalVisibility()
+
+            val sl = storage.sourceLang
+            val tl = storage.targetLang
+            val looksSource = InstantDictionary.looksLikeLang(msg, sl)
+            val fromLang = if (looksSource) sl else tl
+            val toLang = if (looksSource) tl else sl
+            chatCurrentLang = fromLang
+
+            val reqId = ++chatPopupRequestId
+            tvTranslated.text = "جاري الترجمة..."
+
+            imeScope.launch {
+                val translated = TranslationEngine.translate(msg, fromLang, toLang)
+                if (reqId != chatPopupRequestId) return@launch
+                val displayText = if (translated.isNotBlank()) translated else msg
+                tvTranslated.text = displayText
+                lastTranslatedWord = msg
+                lastSpeakLang = fromLang
+
+                scroll.post {
+                    if (scroll.height > maxScrollHeight) {
+                        val lp = scroll.layoutParams
+                        lp.height = maxScrollHeight
+                        scroll.layoutParams = lp
+                    }
+                    scroll.scrollTo(0, 0)
+                }
+            }
+        }
+
+        btnPrev.setOnClickListener {
+            vibrateLight()
+            if (chatMessageIndex > 0) loadMessageAt(chatMessageIndex - 1)
+        }
+        btnNext.setOnClickListener {
+            vibrateLight()
+            if (chatMessageIndex < chatMessages.size - 1) loadMessageAt(chatMessageIndex + 1)
+        }
+        btnToggleOrig.setOnClickListener {
+            vibrateLight()
+            chatShowOriginal = !chatShowOriginal
+            updateOriginalVisibility()
+        }
+        btnSpeak.setOnClickListener {
+            vibrateLight()
+            if (chatCurrentOriginal.isNotBlank()) {
+                audioPlayer.speak(chatCurrentOriginal, chatCurrentLang, imeScope)
+            }
+        }
+        btnEnableAcc.setOnClickListener {
+            vibrateLight()
+            dismissChatReaderPopup()
+            try {
+                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {}
+        }
+
+        val accEnabled = ChatReaderAccessibilityService.isServiceEnabled(this)
+        val captured = if (accEnabled) ChatReaderAccessibilityService.getLatestMessages() else emptyList()
+
+        if (captured.isNotEmpty()) {
+            chatMessages = captured
+            btnEnableAcc.visibility = View.GONE
+            loadMessageAt(chatMessages.size - 1)
+        } else if (!accEnabled) {
+            btnPrev.visibility = View.GONE
+            btnNext.visibility = View.GONE
+            btnToggleOrig.visibility = View.GONE
+            tvIndex.text = "قارئ المحادثات"
+            btnEnableAcc.visibility = View.VISIBLE
+
+            val clipText = getClipboardTextOrNull()
+            if (!clipText.isNullOrBlank()) {
+                chatMessages = listOf(clipText)
+                loadMessageAt(0)
+            } else {
+                tvTranslated.text = "فعّل (Type to Learn — قارئ المحادثات) مرة واحدة من إعدادات إمكانية الوصول ليترجم آخر رسالة في واتساب بضغطة واحدة بدون نسخ."
+            }
+        } else {
+            val clipText = getClipboardTextOrNull()
+            if (!clipText.isNullOrBlank()) {
+                chatMessages = listOf(clipText)
+                loadMessageAt(0)
+            } else {
+                btnPrev.visibility = View.GONE
+                btnNext.visibility = View.GONE
+                tvIndex.text = "قارئ المحادثات"
+                tvTranslated.text = "لم أجد رسائل نصية ظاهرة في هذه الشاشة حالياً. افتح محادثة (مثل واتساب) واضغط الزر مرة أخرى."
+            }
+        }
+
+        val screenWidth = resources.displayMetrics.widthPixels
+        val popupWidth = (screenWidth - dpToPx(14)).coerceAtLeast(dpToPx(260))
+
+        val popup = PopupWindow(
+            popupView,
+            popupWidth,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isTouchable = true
+            isOutsideTouchable = true
+            isClippingEnabled = true
+            elevation = dpToPx(12).toFloat()
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setTouchInterceptor { _, event ->
+                if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                    dismissChatReaderPopup()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        chatReaderPopup = popup
+
+        try {
+            val yOffset = root.height.coerceAtLeast(dpToPx(240)) + dpToPx(6)
+            popup.showAtLocation(root, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, yOffset)
+        } catch (_: Exception) {
+            dismissChatReaderPopup()
+        }
+    }
+
+    private fun getClipboardTextOrNull(): String? {
+        return try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+            val clip = cm.primaryClip ?: return null
+            if (clip.itemCount == 0) null else clip.getItemAt(0).coerceToText(this)?.toString()?.trim()?.ifEmpty { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun dismissChatReaderPopup() {
+        chatPopupRequestId++
+        try {
+            if (chatReaderPopup?.isShowing == true) {
+                chatReaderPopup?.dismiss()
+            }
+        } catch (_: Exception) {}
+        chatReaderPopup = null
     }
 
     private fun updateLearningBanner(original: String, translated: String, langCode: String) {

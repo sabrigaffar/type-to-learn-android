@@ -55,54 +55,65 @@
             android:ellipsize="end"
             android:textDirection="anyRtl" />
 
+        <!-- Read & Translate Last Chat Message (Popup) -->
+        <ImageView
+            android:id="@+id/btnReadChat"
+            android:layout_width="29dp"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_pill_active"
+            android:padding="5dp"
+            android:src="@drawable/ic_chat_read"
+            android:contentDescription="Read Chat"
+            android:layout_marginEnd="2.5dp" />
+
         <!-- Speak Last Word / Sentence -->
         <ImageView
             android:id="@+id/btnSpeak"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
             android:padding="5dp"
             android:src="@drawable/ic_volume"
             android:contentDescription="Speak"
-            android:layout_marginEnd="3dp" />
+            android:layout_marginEnd="2.5dp" />
 
         <!-- Paste & Translate Clipboard -->
         <ImageView
             android:id="@+id/btnPasteTranslate"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
             android:padding="5dp"
             android:src="@drawable/ic_paste"
             android:contentDescription="Paste and Translate"
-            android:layout_marginEnd="3dp" />
+            android:layout_marginEnd="2.5dp" />
 
         <!-- Translate Full Sentence in Editor -->
         <ImageView
             android:id="@+id/btnSentenceTranslate"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
             android:padding="5dp"
             android:src="@drawable/ic_translate"
             android:contentDescription="Translate Sentence"
-            android:layout_marginEnd="3dp" />
+            android:layout_marginEnd="2.5dp" />
 
         <!-- Quick Settings Shortcut -->
         <ImageView
             android:id="@+id/btnSettings"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
             android:padding="5dp"
             android:src="@drawable/ic_settings"
             android:contentDescription="Settings"
-            android:layout_marginEnd="3dp" />
+            android:layout_marginEnd="2.5dp" />
 
         <!-- Voice Typing Microphone Button -->
         <ImageView
             android:id="@+id/btnMic"
-            android:layout_width="32dp"
+            android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_pill_active"
             android:padding="5dp"
