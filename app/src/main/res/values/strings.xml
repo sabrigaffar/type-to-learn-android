@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Type to Learn</string>
-    <string name="ime_name">Type to Learn Keyboard</string>
-    <string name="subtype_ar_en">العربية (ترجمة فورية)</string>
-    <string name="subtype_en">English (QWERTY)</string>
-</resources>
