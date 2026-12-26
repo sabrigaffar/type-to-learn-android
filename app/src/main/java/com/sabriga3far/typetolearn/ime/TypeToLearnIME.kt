@@ -35,9 +35,7 @@ import android.text.style.ForegroundColorSpan
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
-import android.provider.Settings
 import com.sabriga3far.typetolearn.MainActivity
-import com.sabriga3far.typetolearn.accessibility.ChatReaderAccessibilityService
 import com.sabriga3far.typetolearn.R
 import com.sabriga3far.typetolearn.data.InstantDictionary
 import com.sabriga3far.typetolearn.data.StorageManager
@@ -128,7 +126,7 @@ class TypeToLearnIME : InputMethodService() {
     private var previewTextView: TextView? = null
     private var alternatesPopup: PopupWindow? = null
     private var chatReaderPopup: PopupWindow? = null
-    private var chatMessages: List<String> = emptyList()
+    private val chatMessages = mutableListOf<String>()
     private var chatMessageIndex: Int = 0
     private var chatShowOriginal: Boolean = false
     private var chatCurrentOriginal: String = ""
@@ -1692,7 +1690,7 @@ class TypeToLearnIME : InputMethodService() {
     }
 
 
-    // Core Feature 6: Floating Conversation Reader & Translator Popup (Closes on tapping ANY empty space!)
+    // Core Feature 6: Clean Privacy-Safe Message Translator Popup (Reads copied message on tap, closes on tapping ANY empty space!)
     private fun openChatReaderPopup() {
         val root = rootView ?: return
         if (root.windowToken == null) return
@@ -1714,7 +1712,6 @@ class TypeToLearnIME : InputMethodService() {
         val tvTranslated = popupView.findViewById<TextView>(R.id.tvChatTranslated)
         val origDivider = popupView.findViewById<View>(R.id.chatOriginalDivider)
         val tvOriginal = popupView.findViewById<TextView>(R.id.tvChatOriginal)
-        val btnEnableAcc = popupView.findViewById<TextView>(R.id.btnEnableAccessibilityFromPopup)
         val scroll = popupView.findViewById<ScrollView>(R.id.chatScroll)
 
         val maxScrollHeight = dpToPx(150)
@@ -1734,8 +1731,15 @@ class TypeToLearnIME : InputMethodService() {
             val msg = chatMessages[safeIdx]
             chatCurrentOriginal = msg
 
+            val showNav = chatMessages.size > 1
+            btnPrev.visibility = if (showNav) View.VISIBLE else View.GONE
+            btnNext.visibility = if (showNav) View.VISIBLE else View.GONE
             val isLast = safeIdx == chatMessages.size - 1
-            tvIndex.text = if (isLast) "آخر رسالة (${safeIdx + 1}/${chatMessages.size})" else "رسالة ${safeIdx + 1}/${chatMessages.size}"
+            tvIndex.text = when {
+                !showNav -> "ترجمة الرسالة"
+                isLast -> "آخر رسالة (${safeIdx + 1}/${chatMessages.size})"
+                else -> "رسالة ${safeIdx + 1}/${chatMessages.size}"
+            }
             btnPrev.alpha = if (safeIdx > 0) 1f else 0.35f
             btnNext.alpha = if (safeIdx < chatMessages.size - 1) 1f else 0.35f
 
@@ -1790,49 +1794,25 @@ class TypeToLearnIME : InputMethodService() {
                 audioPlayer.speak(chatCurrentOriginal, chatCurrentLang, imeScope)
             }
         }
-        btnEnableAcc.setOnClickListener {
-            vibrateLight()
-            dismissChatReaderPopup()
-            try {
-                val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(intent)
-            } catch (_: Exception) {}
+
+        // Read clipboard ONLY on explicit user button tap (privacy-friendly, zero Accessibility permissions!)
+        val clipText = getClipboardTextOrNull()
+        if (!clipText.isNullOrBlank()) {
+            chatMessages.removeAll { it == clipText }
+            chatMessages.add(clipText)
+            while (chatMessages.size > 8) {
+                chatMessages.removeAt(0)
+            }
         }
 
-        val accEnabled = ChatReaderAccessibilityService.isServiceEnabled(this)
-        val captured = if (accEnabled) ChatReaderAccessibilityService.getLatestMessages() else emptyList()
-
-        if (captured.isNotEmpty()) {
-            chatMessages = captured
-            btnEnableAcc.visibility = View.GONE
+        if (chatMessages.isNotEmpty()) {
             loadMessageAt(chatMessages.size - 1)
-        } else if (!accEnabled) {
+        } else {
             btnPrev.visibility = View.GONE
             btnNext.visibility = View.GONE
             btnToggleOrig.visibility = View.GONE
-            tvIndex.text = "قارئ المحادثات"
-            btnEnableAcc.visibility = View.VISIBLE
-
-            val clipText = getClipboardTextOrNull()
-            if (!clipText.isNullOrBlank()) {
-                chatMessages = listOf(clipText)
-                loadMessageAt(0)
-            } else {
-                tvTranslated.text = "فعّل (Type to Learn — قارئ المحادثات) مرة واحدة من إعدادات إمكانية الوصول ليترجم آخر رسالة في واتساب بضغطة واحدة بدون نسخ."
-            }
-        } else {
-            val clipText = getClipboardTextOrNull()
-            if (!clipText.isNullOrBlank()) {
-                chatMessages = listOf(clipText)
-                loadMessageAt(0)
-            } else {
-                btnPrev.visibility = View.GONE
-                btnNext.visibility = View.GONE
-                tvIndex.text = "قارئ المحادثات"
-                tvTranslated.text = "لم أجد رسائل نصية ظاهرة في هذه الشاشة حالياً. افتح محادثة (مثل واتساب) واضغط الزر مرة أخرى."
-            }
+            tvIndex.text = "مترجم الرسائل"
+            tvTranslated.text = "انسخ أي رسالة من المحادثة ثم اضغط هذا الزر لعرض ترجمتها الفورية هنا دون لصقها في مربع الكتابة."
         }
 
         val screenWidth = resources.displayMetrics.widthPixels

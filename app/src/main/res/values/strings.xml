@@ -4,6 +4,4 @@
     <string name="ime_name">Type to Learn Keyboard</string>
     <string name="subtype_ar_en">العربية (ترجمة فورية)</string>
     <string name="subtype_en">English (QWERTY)</string>
-    <string name="accessibility_service_label">Type to Learn — قارئ المحادثات</string>
-    <string name="accessibility_service_desc">يقرأ آخر رسالة في المحادثة النشطة (مثل واتساب وتليجرام) عند ضغطك على زر ترجمة المحادثة في الكيبورد فقط، لعرض ترجمتها الفورية في نافذة منبثقة دون الحاجة للنسخ.</string>
 </resources>

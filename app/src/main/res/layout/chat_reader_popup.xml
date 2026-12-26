@@ -11,7 +11,7 @@
     android:paddingBottom="10dp"
     android:layoutDirection="ltr">
 
-    <!-- Header Controls: Prev/Next Message + Indicator + Show Original + Speak -->
+    <!-- Header Controls: Prev/Next Copied Message + Indicator + Show Original + Speak -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="32dp"
@@ -36,7 +36,7 @@
             android:gravity="center"
             android:paddingStart="7dp"
             android:paddingEnd="7dp"
-            android:text="آخر رسالة"
+            android:text="ترجمة الرسالة"
             android:textColor="#38BDF8"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -96,7 +96,7 @@
                 android:id="@+id/tvChatTranslated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="جاري قراءة وترجمة آخر رسالة..."
+                android:text="جاري الترجمة..."
                 android:textColor="#F8FAFC"
                 android:textSize="15sp"
                 android:lineSpacingExtra="3dp"
@@ -122,20 +122,6 @@
                 android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
-
-    <!-- Optional 1-Tap Enable Button (Shown only if Accessibility Service is not enabled yet) -->
-    <TextView
-        android:id="@+id/btnEnableAccessibilityFromPopup"
-        android:layout_width="match_parent"
-        android:layout_height="34dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/bg_voice_confirm"
-        android:gravity="center"
-        android:text="⚙️ تفعيل قراءة المحادثة تلقائياً الآن"
-        android:textColor="#FFFFFF"
-        android:textSize="12sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
 
     <!-- Subtle Dismiss Hint -->
     <TextView
