@@ -93,13 +93,23 @@ class TypeToLearnIME : InputMethodService() {
     private var keepVoiceListening = false
     private var isVoiceListening = false
     private var isConfirmingVoice = false
+    private var voiceSessionToken = 0
+    private var consecutiveVoiceErrors = 0
+    private var lastVoiceActivityMs = 0L
+    private val voiceMaxIdleMs = 90_000L // Keep mic alive up to 90s of continuous silence
     private val voiceDraft = StringBuilder()
     private var voiceCursorPos = 0
     private var voicePartialText = ""
 
     private val voiceRestartRunnable = Runnable {
         if (isVoicePanelOpen && keepVoiceListening && !isVoiceListening) {
-            startRecognizerSession()
+            startRecognizerSession(recreate = false)
+        }
+    }
+
+    private val voiceRecreateRestartRunnable = Runnable {
+        if (isVoicePanelOpen && keepVoiceListening && !isVoiceListening) {
+            startRecognizerSession(recreate = true)
         }
     }
 
@@ -1240,6 +1250,8 @@ class TypeToLearnIME : InputMethodService() {
 
         isVoicePanelOpen = true
         isConfirmingVoice = false
+        consecutiveVoiceErrors = 0
+        lastVoiceActivityMs = System.currentTimeMillis()
         voiceDraft.setLength(0)
         voiceCursorPos = 0
         voicePartialText = ""
@@ -1249,7 +1261,7 @@ class TypeToLearnIME : InputMethodService() {
         renderVoiceDraft()
 
         keepVoiceListening = true
-        startRecognizerSession()
+        startRecognizerSession(recreate = true)
     }
 
     private fun resumeVoiceListening() {
@@ -1259,14 +1271,18 @@ class TypeToLearnIME : InputMethodService() {
             openVoicePanelAndListen()
             return
         }
+        consecutiveVoiceErrors = 0
+        lastVoiceActivityMs = System.currentTimeMillis()
         keepVoiceListening = true
-        startRecognizerSession()
+        startRecognizerSession(recreate = true)
     }
 
     private fun pauseVoiceListening(statusOverride: String? = null) {
+        voiceSessionToken++
         keepVoiceListening = false
         isVoiceListening = false
         uiHandler.removeCallbacks(voiceRestartRunnable)
+        uiHandler.removeCallbacks(voiceRecreateRestartRunnable)
 
         // Preserve any partial speech already displayed so user doesn't lose words on pause
         if (voicePartialText.isNotBlank()) {
@@ -1280,11 +1296,14 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun closeVoicePanel() {
+        voiceSessionToken++
         keepVoiceListening = false
         isVoiceListening = false
         isVoicePanelOpen = false
         isConfirmingVoice = false
+        consecutiveVoiceErrors = 0
         uiHandler.removeCallbacks(voiceRestartRunnable)
+        uiHandler.removeCallbacks(voiceRecreateRestartRunnable)
         destroySpeechRecognizer()
 
         voiceDraft.setLength(0)
@@ -1296,18 +1315,13 @@ class TypeToLearnIME : InputMethodService() {
 
     private fun destroySpeechRecognizer() {
         try {
-            speechRecognizer?.stopListening()
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
         } catch (_: Exception) {}
         speechRecognizer = null
     }
 
-    private fun startRecognizerSession() {
-        if (!isVoicePanelOpen || !keepVoiceListening) return
-        uiHandler.removeCallbacks(voiceRestartRunnable)
-        destroySpeechRecognizer()
-
+    private fun buildVoiceIntent(): Intent {
         val translateActive = storage.isTranslationEnabled && storage.sourceLang != storage.targetLang
         val listenLangCode = if (translateActive) {
             storage.sourceLang
@@ -1316,85 +1330,141 @@ class TypeToLearnIME : InputMethodService() {
         }
         val listenLocale = langCodeToSpeechLocale(listenLangCode)
 
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLocale)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, listenLocale)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Generous silence windows so the mic stays open comfortably while thinking
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 60000L)
+        }
+    }
+
+    private fun startRecognizerSession(recreate: Boolean) {
+        if (!isVoicePanelOpen || !keepVoiceListening) return
+        uiHandler.removeCallbacks(voiceRestartRunnable)
+        uiHandler.removeCallbacks(voiceRecreateRestartRunnable)
+
+        // Auto-pause gracefully only after 90 seconds of total silence to preserve battery
+        if (System.currentTimeMillis() - lastVoiceActivityMs > voiceMaxIdleMs) {
+            pauseVoiceListening("🎤 متابعة الإملاء")
+            return
+        }
+
+        val myToken = ++voiceSessionToken
+
         try {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            speechRecognizer = recognizer
+            if (recreate || speechRecognizer == null) {
+                destroySpeechRecognizer()
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            }
+            val recognizer = speechRecognizer ?: return
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    if (!isVoicePanelOpen || !keepVoiceListening) return
+                    if (myToken != voiceSessionToken || !isVoicePanelOpen || !keepVoiceListening) return
                     isVoiceListening = true
                     updateMicButtonVisual(listening = true)
                     renderVoiceDraft()
                 }
 
-                override fun onBeginningOfSpeech() {}
+                override fun onBeginningOfSpeech() {
+                    if (myToken != voiceSessionToken) return
+                    lastVoiceActivityMs = System.currentTimeMillis()
+                }
+
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
 
                 override fun onError(error: Int) {
+                    if (myToken != voiceSessionToken) return
                     isVoiceListening = false
-                    voicePartialText = ""
-                    destroySpeechRecognizer()
+
+                    // Never lose already-displayed partial speech when a segment times out
+                    if (voicePartialText.isNotBlank()) {
+                        appendSpokenSegmentToDraft(voicePartialText.trim())
+                        voicePartialText = ""
+                        lastVoiceActivityMs = System.currentTimeMillis()
+                    }
+
                     if (!isVoicePanelOpen) return
 
                     when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                            // User paused to think/breathe: keep listening seamlessly!
+                            // Normal silence pause while user is thinking: keep listening seamlessly!
+                            consecutiveVoiceErrors = 0
                             if (keepVoiceListening) {
-                                updateMicButtonVisual(listening = true)
-                                uiHandler.postDelayed(voiceRestartRunnable, 280)
+                                if (System.currentTimeMillis() - lastVoiceActivityMs > voiceMaxIdleMs) {
+                                    pauseVoiceListening("🎤 متابعة الإملاء")
+                                } else {
+                                    updateMicButtonVisual(listening = true)
+                                    uiHandler.postDelayed(voiceRestartRunnable, 350)
+                                }
                             }
-                        }
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-                        SpeechRecognizer.ERROR_CLIENT -> {
-                            if (keepVoiceListening) {
-                                uiHandler.postDelayed(voiceRestartRunnable, 450)
-                            }
-                        }
-                        SpeechRecognizer.ERROR_NETWORK,
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
-                            pauseVoiceListening("تحقق من الإنترنت — اضغط للمتابعة")
                         }
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                             pauseVoiceListening("يلزم إذن الميكروفون")
                         }
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                            consecutiveVoiceErrors++
+                            if (keepVoiceListening && consecutiveVoiceErrors <= 2) {
+                                updateMicButtonVisual(listening = true)
+                                uiHandler.postDelayed(voiceRecreateRestartRunnable, 700)
+                            } else {
+                                pauseVoiceListening("تحقق من الإنترنت — اضغط للمتابعة")
+                            }
+                        }
                         else -> {
-                            pauseVoiceListening("🎤 متابعة الإملاء")
+                            // Transient recognizer errors (ERROR_AUDIO, ERROR_CLIENT, ERROR_RECOGNIZER_BUSY, ERROR_SERVER, etc.)
+                            // Recreate cleanly after giving Android audio HAL time to release instead of shutting down immediately
+                            consecutiveVoiceErrors++
+                            if (keepVoiceListening && consecutiveVoiceErrors <= 4) {
+                                updateMicButtonVisual(listening = true)
+                                uiHandler.postDelayed(voiceRecreateRestartRunnable, 600)
+                            } else {
+                                pauseVoiceListening("🎤 متابعة الإملاء")
+                            }
                         }
                     }
                     renderVoiceDraft()
                 }
 
                 override fun onResults(results: Bundle?) {
+                    if (myToken != voiceSessionToken) return
                     isVoiceListening = false
+                    consecutiveVoiceErrors = 0
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spokenText = matches?.firstOrNull()?.trim() ?: ""
                     voicePartialText = ""
-                    destroySpeechRecognizer()
 
                     if (!isVoicePanelOpen) return
 
                     if (spokenText.isNotEmpty()) {
+                        lastVoiceActivityMs = System.currentTimeMillis()
                         appendSpokenSegmentToDraft(spokenText)
                     }
                     renderVoiceDraft()
 
-                    // Continuous mode: automatically keep listening & appending until user stops or confirms
+                    // Continuous mode: reuse the active recognizer cleanly without tearing down audio
                     if (keepVoiceListening) {
                         updateMicButtonVisual(listening = true)
-                        uiHandler.postDelayed(voiceRestartRunnable, 240)
+                        uiHandler.postDelayed(voiceRestartRunnable, 320)
                     } else {
                         updateMicButtonVisual(listening = false)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (!isVoicePanelOpen) return
+                    if (myToken != voiceSessionToken || !isVoicePanelOpen) return
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     if (!partial.isNullOrEmpty()) {
+                        lastVoiceActivityMs = System.currentTimeMillis()
                         voicePartialText = partial
                         renderVoiceDraft()
                     }
@@ -1403,22 +1473,17 @@ class TypeToLearnIME : InputMethodService() {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLocale)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, listenLocale)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
-            }
-
             isVoiceListening = true
             updateMicButtonVisual(listening = true)
-            recognizer.startListening(intent)
+            recognizer.startListening(buildVoiceIntent())
         } catch (_: Exception) {
-            pauseVoiceListening("تعذر تشغيل الميكروفون")
+            isVoiceListening = false
+            consecutiveVoiceErrors++
+            if (keepVoiceListening && consecutiveVoiceErrors <= 3) {
+                uiHandler.postDelayed(voiceRecreateRestartRunnable, 650)
+            } else {
+                pauseVoiceListening("تعذر تشغيل الميكروفون")
+            }
         }
     }
 
@@ -1516,9 +1581,11 @@ class TypeToLearnIME : InputMethodService() {
         if (!isVoicePanelOpen || isConfirmingVoice) return
 
         // Stop mic & merge any live partial text before confirming
+        voiceSessionToken++
         keepVoiceListening = false
         isVoiceListening = false
         uiHandler.removeCallbacks(voiceRestartRunnable)
+        uiHandler.removeCallbacks(voiceRecreateRestartRunnable)
         destroySpeechRecognizer()
 
         if (voicePartialText.isNotBlank()) {
