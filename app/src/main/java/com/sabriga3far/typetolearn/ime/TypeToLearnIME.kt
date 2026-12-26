@@ -29,7 +29,11 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import com.sabriga3far.typetolearn.MainActivity
 import com.sabriga3far.typetolearn.R
@@ -76,10 +80,28 @@ class TypeToLearnIME : InputMethodService() {
     private var btnToggleTranslate: TextView? = null
     private var tvLearningChip: TextView? = null
     private var btnMic: ImageView? = null
+    private var voicePanel: LinearLayout? = null
+    private var voiceDraftScroll: ScrollView? = null
+    private var tvVoiceDraft: TextView? = null
+    private var btnVoiceCancel: TextView? = null
+    private var btnVoiceToggleListen: TextView? = null
+    private var btnVoiceConfirm: TextView? = null
 
-    // Voice typing (SpeechRecognizer) state
+    // Interactive Continuous Voice Dictation & Review state
     private var speechRecognizer: SpeechRecognizer? = null
+    private var isVoicePanelOpen = false
+    private var keepVoiceListening = false
     private var isVoiceListening = false
+    private var isConfirmingVoice = false
+    private val voiceDraft = StringBuilder()
+    private var voiceCursorPos = 0
+    private var voicePartialText = ""
+
+    private val voiceRestartRunnable = Runnable {
+        if (isVoicePanelOpen && keepVoiceListening && !isVoiceListening) {
+            startRecognizerSession()
+        }
+    }
 
     private var lastTranslatedWord: String? = null
     private var lastSpeakLang: String = "en"
@@ -97,7 +119,11 @@ class TypeToLearnIME : InputMethodService() {
     private val repeatBackspaceRunnable = object : Runnable {
         override fun run() {
             if (isBackspaceHeld) {
-                currentInputConnection?.deleteSurroundingText(1, 0)
+                if (isVoicePanelOpen) {
+                    deleteCharInVoiceDraft()
+                } else {
+                    currentInputConnection?.deleteSurroundingText(1, 0)
+                }
                 uiHandler.postDelayed(this, 65)
             }
         }
@@ -181,7 +207,7 @@ class TypeToLearnIME : InputMethodService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopVoiceTyping(resetChip = false)
+        closeVoicePanel()
         dismissPopups()
         audioPlayer.release()
         imeScope.cancel()
@@ -196,7 +222,7 @@ class TypeToLearnIME : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        stopVoiceTyping(resetChip = false)
+        closeVoicePanel()
         dismissPopups()
     }
 
@@ -255,15 +281,68 @@ class TypeToLearnIME : InputMethodService() {
             handleTranslateFullSentence()
         }
 
-        // Voice Typing Mic Button
+        // Prominent Voice Dictation Panel Views
         btnMic = view.findViewById(R.id.btnMic)
+        voicePanel = view.findViewById(R.id.voicePanel)
+        voiceDraftScroll = view.findViewById(R.id.voiceDraftScroll)
+        tvVoiceDraft = view.findViewById(R.id.tvVoiceDraft)
+        btnVoiceCancel = view.findViewById(R.id.btnVoiceCancel)
+        btnVoiceToggleListen = view.findViewById(R.id.btnVoiceToggleListen)
+        btnVoiceConfirm = view.findViewById(R.id.btnVoiceConfirm)
+
+        // Tap anywhere inside voice draft to reposition cursor for manual editing
+        tvVoiceDraft?.setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                val tv = v as TextView
+                val layout = tv.layout
+                if (layout != null && voiceDraft.isNotEmpty()) {
+                    val x = (event.x - tv.totalPaddingLeft + tv.scrollX).coerceAtLeast(0f)
+                    val y = (event.y - tv.totalPaddingTop + tv.scrollY).coerceAtLeast(0f)
+                    val offset = tv.getOffsetForPosition(x, y)
+                    // Account for the 1-char visual cursor '|' rendered at voiceCursorPos
+                    val adjusted = if (offset > voiceCursorPos) offset - 1 else offset
+                    voiceCursorPos = adjusted.coerceIn(0, voiceDraft.length)
+                    if (keepVoiceListening || isVoiceListening) {
+                        pauseVoiceListening()
+                    }
+                    renderVoiceDraft()
+                }
+            }
+            true
+        }
+
+        // Toolbar Mic Button: opens voice panel & starts continuous dictation (or toggles pause/resume)
         btnMic?.setOnClickListener {
             vibrateLight()
-            if (isVoiceListening) {
-                stopVoiceTyping(resetChip = true)
+            if (!isVoicePanelOpen) {
+                openVoicePanelAndListen()
+            } else if (keepVoiceListening || isVoiceListening) {
+                pauseVoiceListening()
             } else {
-                startVoiceTyping()
+                resumeVoiceListening()
             }
+        }
+
+        // Panel Pause/Resume Mic Button
+        btnVoiceToggleListen?.setOnClickListener {
+            vibrateLight()
+            if (keepVoiceListening || isVoiceListening) {
+                pauseVoiceListening()
+            } else {
+                resumeVoiceListening()
+            }
+        }
+
+        // Panel Cancel Button
+        btnVoiceCancel?.setOnClickListener {
+            vibrateLight()
+            closeVoicePanel()
+        }
+
+        // Panel Confirm Button (Translates if ON, or inserts Arabic/text as-is if OFF)
+        btnVoiceConfirm?.setOnClickListener {
+            vibrateLight()
+            confirmVoiceDraft()
         }
 
         // Quick Settings Shortcut -> opens MainActivity
@@ -414,7 +493,11 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun commitAlternateText(alt: String) {
-        currentInputConnection?.commitText(alt, 1)
+        if (isVoicePanelOpen) {
+            insertTextInVoiceDraft(alt, pauseMic = true)
+        } else {
+            currentInputConnection?.commitText(alt, 1)
+        }
         if (currentMode == LayoutMode.ENGLISH_SHIFT) {
             currentMode = LayoutMode.ENGLISH
             renderKeyboard()
@@ -444,6 +527,7 @@ class TypeToLearnIME : InputMethodService() {
             setBackgroundResource(if (enabled) R.drawable.bg_pill_active else R.drawable.bg_pill_inactive)
             setTextColor(Color.parseColor(if (enabled) "#38BDF8" else "#94A3B8"))
         }
+        updateVoiceConfirmLabel()
     }
 
     private fun toggleEmojiPanel(open: Boolean) {
@@ -507,7 +591,11 @@ class TypeToLearnIME : InputMethodService() {
                     if (emojiStr != null) {
                         setOnClickListener {
                             vibrateLight()
-                            currentInputConnection?.commitText(emojiStr, 1)
+                            if (isVoicePanelOpen) {
+                                insertTextInVoiceDraft(emojiStr, pauseMic = true)
+                            } else {
+                                currentInputConnection?.commitText(emojiStr, 1)
+                            }
                         }
                     }
                 }
@@ -765,7 +853,11 @@ class TypeToLearnIME : InputMethodService() {
             longPressed = true
             vibrateLight()
             if (!commaChar.isNullOrEmpty()) {
-                currentInputConnection?.commitText(commaChar, 1)
+                if (isVoicePanelOpen) {
+                    insertTextInVoiceDraft(commaChar, pauseMic = true)
+                } else {
+                    currentInputConnection?.commitText(commaChar, 1)
+                }
             }
         }
         keyView.setOnTouchListener { v, event ->
@@ -855,7 +947,11 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun commitCharacterKey(ch: String) {
-        currentInputConnection?.commitText(ch, 1)
+        if (isVoicePanelOpen) {
+            insertTextInVoiceDraft(ch, pauseMic = true)
+        } else {
+            currentInputConnection?.commitText(ch, 1)
+        }
         if (currentMode == LayoutMode.ENGLISH_SHIFT) {
             currentMode = LayoutMode.ENGLISH
             renderKeyboard()
@@ -889,6 +985,10 @@ class TypeToLearnIME : InputMethodService() {
         when (keyId) {
             "SPACE" -> handleSpaceWithInstantTranslation()
             "ENTER" -> {
+                if (isVoicePanelOpen) {
+                    confirmVoiceDraft()
+                    return
+                }
                 val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
                     ic.performEditorAction(action)
@@ -937,6 +1037,10 @@ class TypeToLearnIME : InputMethodService() {
 
     // Core Feature 1: Instant non-blocking translation on Space
     private fun handleSpaceWithInstantTranslation() {
+        if (isVoicePanelOpen) {
+            insertTextInVoiceDraft(" ", pauseMic = true)
+            return
+        }
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(80, 0)?.toString() ?: ""
 
@@ -990,6 +1094,13 @@ class TypeToLearnIME : InputMethodService() {
 
     // Core Feature 2: Timeless Instant Backspace Revert (1st tap, multi-word aware, no timer)
     private fun handleSmartBackspace() {
+        if (isVoicePanelOpen) {
+            if (keepVoiceListening || isVoiceListening) {
+                pauseVoiceListening()
+            }
+            deleteCharInVoiceDraft()
+            return
+        }
         val ic = currentInputConnection ?: return
 
         val selected = ic.getSelectedText(0)
@@ -1102,8 +1213,8 @@ class TypeToLearnIME : InputMethodService() {
     }
 
 
-    // Core Feature 5: Smart Voice Typing (Speaks in your language & translates live if enabled!)
-    private fun startVoiceTyping() {
+    // Core Feature 5: Prominent Interactive Continuous Voice Dictation + Manual Edit + Confirm
+    private fun openVoicePanelAndListen() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!granted) {
             tvLearningChip?.text = "امنح إذن الميكروفون..."
@@ -1122,7 +1233,80 @@ class TypeToLearnIME : InputMethodService() {
             return
         }
 
-        stopVoiceTyping(resetChip = false)
+        if (isEmojiOpen) {
+            toggleEmojiPanel(false)
+        }
+        dismissPopups()
+
+        isVoicePanelOpen = true
+        isConfirmingVoice = false
+        voiceDraft.setLength(0)
+        voiceCursorPos = 0
+        voicePartialText = ""
+
+        voicePanel?.visibility = View.VISIBLE
+        updateVoiceConfirmLabel()
+        renderVoiceDraft()
+
+        keepVoiceListening = true
+        startRecognizerSession()
+    }
+
+    private fun resumeVoiceListening() {
+        if (!isVoicePanelOpen || isConfirmingVoice) return
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            openVoicePanelAndListen()
+            return
+        }
+        keepVoiceListening = true
+        startRecognizerSession()
+    }
+
+    private fun pauseVoiceListening(statusOverride: String? = null) {
+        keepVoiceListening = false
+        isVoiceListening = false
+        uiHandler.removeCallbacks(voiceRestartRunnable)
+
+        // Preserve any partial speech already displayed so user doesn't lose words on pause
+        if (voicePartialText.isNotBlank()) {
+            appendSpokenSegmentToDraft(voicePartialText.trim())
+            voicePartialText = ""
+        }
+
+        destroySpeechRecognizer()
+        updateMicButtonVisual(listening = false, statusOverride = statusOverride)
+        renderVoiceDraft()
+    }
+
+    private fun closeVoicePanel() {
+        keepVoiceListening = false
+        isVoiceListening = false
+        isVoicePanelOpen = false
+        isConfirmingVoice = false
+        uiHandler.removeCallbacks(voiceRestartRunnable)
+        destroySpeechRecognizer()
+
+        voiceDraft.setLength(0)
+        voiceCursorPos = 0
+        voicePartialText = ""
+        voicePanel?.visibility = View.GONE
+        updateMicButtonVisual(listening = false)
+    }
+
+    private fun destroySpeechRecognizer() {
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
+        speechRecognizer = null
+    }
+
+    private fun startRecognizerSession() {
+        if (!isVoicePanelOpen || !keepVoiceListening) return
+        uiHandler.removeCallbacks(voiceRestartRunnable)
+        destroySpeechRecognizer()
 
         val translateActive = storage.isTranslationEnabled && storage.sourceLang != storage.targetLang
         val listenLangCode = if (translateActive) {
@@ -1138,65 +1322,81 @@ class TypeToLearnIME : InputMethodService() {
 
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    if (!isVoicePanelOpen || !keepVoiceListening) return
                     isVoiceListening = true
-                    updateMicButtonVisual(true)
-                    tvLearningChip?.text = if (listenLangCode == "ar") "🎙️ استمع الآن... تكلّم" else "🎙️ Listening..."
+                    updateMicButtonVisual(listening = true)
+                    renderVoiceDraft()
                 }
 
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-
-                override fun onEndOfSpeech() {
-                    tvLearningChip?.text = "🎙️ جاري المعالجة..."
-                }
+                override fun onEndOfSpeech() {}
 
                 override fun onError(error: Int) {
-                    val msg = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH -> "لم أسمع بوضوح، جرّب ثانية"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم التقاط صوت"
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تحقق من الإنترنت"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يلزم إذن الميكروفون"
-                        else -> "تعذر التعرف على الصوت"
+                    isVoiceListening = false
+                    voicePartialText = ""
+                    destroySpeechRecognizer()
+                    if (!isVoicePanelOpen) return
+
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            // User paused to think/breathe: keep listening seamlessly!
+                            if (keepVoiceListening) {
+                                updateMicButtonVisual(listening = true)
+                                uiHandler.postDelayed(voiceRestartRunnable, 280)
+                            }
+                        }
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                        SpeechRecognizer.ERROR_CLIENT -> {
+                            if (keepVoiceListening) {
+                                uiHandler.postDelayed(voiceRestartRunnable, 450)
+                            }
+                        }
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                            pauseVoiceListening("تحقق من الإنترنت — اضغط للمتابعة")
+                        }
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            pauseVoiceListening("يلزم إذن الميكروفون")
+                        }
+                        else -> {
+                            pauseVoiceListening("🎤 متابعة الإملاء")
+                        }
                     }
-                    stopVoiceTyping(resetChip = false)
-                    tvLearningChip?.text = msg
+                    renderVoiceDraft()
                 }
 
                 override fun onResults(results: Bundle?) {
+                    isVoiceListening = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     val spokenText = matches?.firstOrNull()?.trim() ?: ""
-                    stopVoiceTyping(resetChip = false)
+                    voicePartialText = ""
+                    destroySpeechRecognizer()
 
-                    if (spokenText.isEmpty()) {
-                        tvLearningChip?.text = "لم أسمع بوضوح"
-                        return
+                    if (!isVoicePanelOpen) return
+
+                    if (spokenText.isNotEmpty()) {
+                        appendSpokenSegmentToDraft(spokenText)
                     }
+                    renderVoiceDraft()
 
-                    val ic = currentInputConnection ?: return
-                    if (translateActive) {
-                        val sl = storage.sourceLang
-                        val tl = storage.targetLang
-                        tvLearningChip?.text = "جاري ترجمة الصوت..."
-                        imeScope.launch {
-                            val translated = TranslationEngine.translate(spokenText, sl, tl)
-                            ic.commitText("$translated ", 1)
-                            storage.recordTranslation(spokenText, sl, tl, translated)
-                            reverseMap[translated.trim().lowercase()] = spokenText
-                            updateLearningBanner(spokenText.take(18), translated.take(26), tl)
-                        }
+                    // Continuous mode: automatically keep listening & appending until user stops or confirms
+                    if (keepVoiceListening) {
+                        updateMicButtonVisual(listening = true)
+                        uiHandler.postDelayed(voiceRestartRunnable, 240)
                     } else {
-                        ic.commitText("$spokenText ", 1)
-                        lastTranslatedWord = spokenText
-                        lastSpeakLang = listenLangCode
-                        tvLearningChip?.text = "🎙️ $spokenText"
+                        updateMicButtonVisual(listening = false)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (!isVoicePanelOpen) return
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
                     if (!partial.isNullOrEmpty()) {
-                        tvLearningChip?.text = "🎙️ $partial"
+                        voicePartialText = partial
+                        renderVoiceDraft()
                     }
                 }
 
@@ -1209,36 +1409,182 @@ class TypeToLearnIME : InputMethodService() {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, listenLocale)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 15000L)
             }
 
             isVoiceListening = true
-            updateMicButtonVisual(true)
-            tvLearningChip?.text = "🎙️ جاري فتح الميكروفون..."
+            updateMicButtonVisual(listening = true)
             recognizer.startListening(intent)
         } catch (_: Exception) {
-            stopVoiceTyping(resetChip = false)
-            tvLearningChip?.text = "تعذر تشغيل الميكروفون"
+            pauseVoiceListening("تعذر تشغيل الميكروفون")
         }
     }
 
-    private fun stopVoiceTyping(resetChip: Boolean) {
+    private fun appendSpokenSegmentToDraft(segment: String) {
+        val clean = segment.trim()
+        if (clean.isEmpty()) return
+
+        val pos = voiceCursorPos.coerceIn(0, voiceDraft.length)
+        val needLeadingSpace = pos > 0 && !voiceDraft[pos - 1].isWhitespace()
+        val needTrailingSpace = pos < voiceDraft.length && !voiceDraft[pos].isWhitespace()
+
+        val toInsert = buildString {
+            if (needLeadingSpace) append(' ')
+            append(clean)
+            if (needTrailingSpace) append(' ')
+        }
+        voiceDraft.insert(pos, toInsert)
+        voiceCursorPos = (pos + toInsert.length).coerceIn(0, voiceDraft.length)
+    }
+
+    private fun insertTextInVoiceDraft(text: String, pauseMic: Boolean) {
+        if (pauseMic && (keepVoiceListening || isVoiceListening)) {
+            pauseVoiceListening()
+        }
+        val pos = voiceCursorPos.coerceIn(0, voiceDraft.length)
+        voiceDraft.insert(pos, text)
+        voiceCursorPos = (pos + text.length).coerceIn(0, voiceDraft.length)
+        renderVoiceDraft()
+    }
+
+    private fun deleteCharInVoiceDraft() {
+        val pos = voiceCursorPos.coerceIn(0, voiceDraft.length)
+        if (pos <= 0) return
+        val delLen = if (pos >= 2 && Character.isLowSurrogate(voiceDraft[pos - 1])) 2 else 1
+        val start = (pos - delLen).coerceAtLeast(0)
+        voiceDraft.delete(start, pos)
+        voiceCursorPos = start
+        renderVoiceDraft()
+    }
+
+    private fun renderVoiceDraft() {
+        val tv = tvVoiceDraft ?: return
+        val pos = voiceCursorPos.coerceIn(0, voiceDraft.length)
+
+        if (voiceDraft.isEmpty() && voicePartialText.isEmpty()) {
+            val hint = if (keepVoiceListening || isVoiceListening) {
+                "تكلّم الآن... سيظهر كلامك هنا للمراجعة والتعديل قبل الترجمة"
+            } else {
+                "اضغط المايك للإملاء أو اكتب للتعديل، ثم اضغط تأكيد"
+            }
+            val sb = SpannableStringBuilder(hint)
+            sb.setSpan(ForegroundColorSpan(Color.parseColor("#64748B")), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            tv.text = sb
+            return
+        }
+
+        val sb = SpannableStringBuilder()
+        val before = voiceDraft.substring(0, pos)
+        val after = voiceDraft.substring(pos)
+
+        sb.append(before)
+
+        if (voicePartialText.isNotEmpty()) {
+            val needSpace = before.isNotEmpty() && !before.last().isWhitespace()
+            val pStart = sb.length
+            if (needSpace) sb.append(" ")
+            sb.append(voicePartialText)
+            sb.setSpan(
+                ForegroundColorSpan(Color.parseColor("#7DD3FC")),
+                pStart,
+                sb.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+
+        // Visible cursor indicator so user always knows where edits/dictation go
+        val cursorStart = sb.length
+        sb.append("|")
+        sb.setSpan(
+            ForegroundColorSpan(Color.parseColor("#38BDF8")),
+            cursorStart,
+            cursorStart + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+
+        sb.append(after)
+        tv.text = sb
+
+        voiceDraftScroll?.post {
+            voiceDraftScroll?.fullScroll(View.FOCUS_DOWN)
+        }
+    }
+
+    private fun confirmVoiceDraft() {
+        if (!isVoicePanelOpen || isConfirmingVoice) return
+
+        // Stop mic & merge any live partial text before confirming
+        keepVoiceListening = false
         isVoiceListening = false
-        updateMicButtonVisual(false)
-        try {
-            speechRecognizer?.stopListening()
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {}
-        speechRecognizer = null
-        if (resetChip) {
-            tvLearningChip?.text = "اكتب واضغط مسافة"
+        uiHandler.removeCallbacks(voiceRestartRunnable)
+        destroySpeechRecognizer()
+
+        if (voicePartialText.isNotBlank()) {
+            appendSpokenSegmentToDraft(voicePartialText.trim())
+            voicePartialText = ""
+        }
+
+        val finalText = voiceDraft.toString().trim()
+        if (finalText.isEmpty()) {
+            closeVoicePanel()
+            return
+        }
+
+        val ic = currentInputConnection
+        if (ic == null) {
+            closeVoicePanel()
+            return
+        }
+
+        val translateActive = storage.isTranslationEnabled && storage.sourceLang != storage.targetLang
+        if (translateActive) {
+            isConfirmingVoice = true
+            btnVoiceConfirm?.text = "جاري الترجمة..."
+            val sl = storage.sourceLang
+            val tl = storage.targetLang
+
+            imeScope.launch {
+                val translated = TranslationEngine.translate(finalText, sl, tl)
+                val out = if (translated.isNotBlank()) translated else finalText
+                currentInputConnection?.commitText("$out ", 1)
+                storage.recordTranslation(finalText, sl, tl, out)
+                reverseMap[out.trim().lowercase()] = finalText
+                updateLearningBanner(finalText.take(18), out.take(26), tl)
+                closeVoicePanel()
+            }
+        } else {
+            // Translation is OFF -> insert the reviewed text directly as-is!
+            ic.commitText("$finalText ", 1)
+            lastTranslatedWord = finalText
+            lastSpeakLang = if (InstantDictionary.looksLikeLang(finalText, "ar")) "ar" else "en"
+            tvLearningChip?.text = "🎙️ $finalText"
+            closeVoicePanel()
         }
     }
 
-    private fun updateMicButtonVisual(listening: Boolean) {
+    private fun updateVoiceConfirmLabel() {
+        if (isConfirmingVoice) return
+        val translateActive = storage.isTranslationEnabled && storage.sourceLang != storage.targetLang
+        btnVoiceConfirm?.text = if (translateActive) "✓ ترجمة" else "✓ إدراج"
+    }
+
+    private fun updateMicButtonVisual(listening: Boolean, statusOverride: String? = null) {
         btnMic?.apply {
             setBackgroundResource(if (listening) R.drawable.bg_mic_active else R.drawable.bg_pill_active)
             setImageResource(if (listening) R.drawable.ic_mic_active else R.drawable.ic_mic)
+        }
+        btnVoiceToggleListen?.apply {
+            if (listening) {
+                setBackgroundResource(R.drawable.bg_mic_active)
+                setTextColor(Color.WHITE)
+                text = "🎙️ يستمع... (إيقاف)"
+            } else {
+                setBackgroundResource(R.drawable.bg_pill_active)
+                setTextColor(Color.parseColor("#38BDF8"))
+                text = statusOverride ?: "🎤 متابعة الإملاء"
+            }
         }
     }
 

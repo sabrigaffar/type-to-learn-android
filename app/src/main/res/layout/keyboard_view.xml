@@ -110,6 +110,100 @@
             android:contentDescription="Voice Typing" />
     </LinearLayout>
 
+    <!-- Prominent Interactive Voice Dictation & Review Panel -->
+    <LinearLayout
+        android:id="@+id/voicePanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="@drawable/bg_voice_panel"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
+        android:layout_marginStart="2dp"
+        android:layout_marginEnd="2dp"
+        android:layout_marginBottom="4dp"
+        android:visibility="gone">
+
+        <!-- Scrollable Editable Draft Text (Tap anywhere to move cursor & edit with keyboard) -->
+        <ScrollView
+            android:id="@+id/voiceDraftScroll"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
+
+            <TextView
+                android:id="@+id/tvVoiceDraft"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:textColor="#F8FAFC"
+                android:textSize="15sp"
+                android:lineSpacingExtra="3dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="4dp"
+                android:textDirection="anyRtl" />
+        </ScrollView>
+
+        <!-- Voice Panel Action Controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="5dp">
+
+            <!-- Cancel / Discard Draft -->
+            <TextView
+                android:id="@+id/btnVoiceCancel"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_voice_cancel"
+                android:gravity="center"
+                android:paddingStart="11dp"
+                android:paddingEnd="11dp"
+                android:text="✕ إلغاء"
+                android:textColor="#FCA5A5"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <!-- Continuous Mic Status / Pause-Resume Toggle -->
+            <TextView
+                android:id="@+id/btnVoiceToggleListen"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_mic_active"
+                android:gravity="center"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="🎙️ يستمع... (إيقاف)"
+                android:textColor="#FFFFFF"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <!-- Confirm & Translate (or Insert as-is when translation is OFF) -->
+            <TextView
+                android:id="@+id/btnVoiceConfirm"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_voice_confirm"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="✓ ترجمة"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Dynamic Keys Container (Letters / Symbols) -->
     <LinearLayout
         android:id="@+id/keysContainer"
