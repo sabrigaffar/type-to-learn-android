@@ -18,8 +18,8 @@
         android:layout_height="38dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="3dp"
-        android:paddingEnd="3dp"
+        android:paddingStart="2dp"
+        android:paddingEnd="2dp"
         android:layout_marginBottom="4dp">
 
         <!-- Instant Translation ON/OFF Pill -->
@@ -29,28 +29,28 @@
             android:layout_height="30dp"
             android:background="@drawable/bg_pill_active"
             android:gravity="center"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
             android:text="⚡ AR→EN"
             android:textColor="#38BDF8"
-            android:textSize="11sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
 
-        <!-- Live Learning Banner (Centered, Ellipsized, Never Awkwardly Cut) -->
+        <!-- Live Learning Banner -->
         <TextView
             android:id="@+id/tvLearningChip"
             android:layout_width="0dp"
             android:layout_height="30dp"
             android:layout_weight="1"
-            android:layout_marginStart="5dp"
-            android:layout_marginEnd="5dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/bg_pill_inactive"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="اكتب واضغط مسافة"
             android:textColor="#CBD5E1"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:maxLines="1"
             android:ellipsize="end"
             android:textDirection="anyRtl" />
@@ -58,45 +58,56 @@
         <!-- Speak Last Word / Sentence -->
         <ImageView
             android:id="@+id/btnSpeak"
-            android:layout_width="32dp"
+            android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
-            android:padding="6dp"
+            android:padding="5dp"
             android:src="@drawable/ic_volume"
             android:contentDescription="Speak"
-            android:layout_marginEnd="4dp" />
+            android:layout_marginEnd="3dp" />
 
         <!-- Paste & Translate Clipboard -->
         <ImageView
             android:id="@+id/btnPasteTranslate"
-            android:layout_width="32dp"
+            android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
-            android:padding="6dp"
+            android:padding="5dp"
             android:src="@drawable/ic_paste"
             android:contentDescription="Paste and Translate"
-            android:layout_marginEnd="4dp" />
+            android:layout_marginEnd="3dp" />
 
         <!-- Translate Full Sentence in Editor -->
         <ImageView
             android:id="@+id/btnSentenceTranslate"
-            android:layout_width="32dp"
+            android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
-            android:padding="6dp"
+            android:padding="5dp"
             android:src="@drawable/ic_translate"
             android:contentDescription="Translate Sentence"
-            android:layout_marginEnd="4dp" />
+            android:layout_marginEnd="3dp" />
 
         <!-- Quick Settings Shortcut -->
         <ImageView
             android:id="@+id/btnSettings"
-            android:layout_width="32dp"
+            android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/bg_toolbar_icon"
-            android:padding="6dp"
+            android:padding="5dp"
             android:src="@drawable/ic_settings"
-            android:contentDescription="Settings" />
+            android:contentDescription="Settings"
+            android:layout_marginEnd="3dp" />
+
+        <!-- Voice Typing Microphone Button -->
+        <ImageView
+            android:id="@+id/btnMic"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_pill_active"
+            android:padding="5dp"
+            android:src="@drawable/ic_mic"
+            android:contentDescription="Voice Typing" />
     </LinearLayout>
 
     <!-- Dynamic Keys Container (Letters / Symbols) -->
@@ -106,7 +117,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical" />
 
-    <!-- Built-in Emoji Picker Panel (Same height footprint as keyboard) -->
+    <!-- Built-in Emoji Picker Panel -->
     <LinearLayout
         android:id="@+id/emojiPanel"
         android:layout_width="match_parent"
@@ -114,7 +125,6 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <!-- Category Tabs -->
         <LinearLayout
             android:id="@+id/emojiCategoryBar"
             android:layout_width="match_parent"
@@ -123,7 +133,6 @@
             android:gravity="center"
             android:layout_marginBottom="4dp" />
 
-        <!-- Scrollable Emoji Grid -->
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -137,7 +146,6 @@
                 android:orientation="vertical" />
         </ScrollView>
 
-        <!-- Emoji Bottom Bar (Return to ABC + Space + Backspace) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="42dp"
@@ -176,7 +184,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1.8"
                 android:background="@drawable/bg_key_special"
-                android:padding="10dp"
+                android:padding="9dp"
                 android:src="@drawable/ic_backspace"
                 android:contentDescription="Backspace" />
         </LinearLayout>

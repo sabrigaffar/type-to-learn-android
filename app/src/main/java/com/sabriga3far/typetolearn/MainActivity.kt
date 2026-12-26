@@ -1,9 +1,11 @@
 package com.sabriga3far.typetolearn
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -24,6 +26,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
 import com.sabriga3far.typetolearn.data.InstantDictionary
 import com.sabriga3far.typetolearn.data.StorageManager
 import com.sabriga3far.typetolearn.engine.AudioPlayer
@@ -45,12 +48,32 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabIgnore: TextView
     private lateinit var tabWords: TextView
 
+    companion object {
+        const val EXTRA_REQUEST_MIC = "extra_request_mic_permission"
+    }
+
     private lateinit var tvSetupStatus: TextView
     private lateinit var setupCard: LinearLayout
+    private lateinit var btnMicPermission: Button
+    private var closeAfterMicGrant = false
     private lateinit var tvOfflineStats: TextView
     private lateinit var ignoreListContainer: LinearLayout
     private lateinit var wordsListContainer: LinearLayout
     private lateinit var etWordSearch: EditText
+
+    private val micPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        updateMicPermissionButton()
+        if (granted) {
+            Toast.makeText(this, "✓ تم تفعيل الكتابة بالصوت بنجاح", Toast.LENGTH_SHORT).show()
+            if (closeAfterMicGrant) {
+                closeAfterMicGrant = false
+                finish()
+            }
+        } else {
+            closeAfterMicGrant = false
+            Toast.makeText(this, "يلزم منح إذن الميكروفون للكتابة بالصوت", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) {
@@ -98,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         tabWords = findViewById(R.id.tabWords)
         tvSetupStatus = findViewById(R.id.tvSetupStatus)
         setupCard = findViewById(R.id.setupCard)
+        btnMicPermission = findViewById(R.id.btnMicPermission)
         tvOfflineStats = findViewById(R.id.tvOfflineStats)
         ignoreListContainer = findViewById(R.id.ignoreListContainer)
         wordsListContainer = findViewById(R.id.wordsListContainer)
@@ -110,11 +134,31 @@ class MainActivity : AppCompatActivity() {
         setupIgnoreSection()
         setupWordsSection()
         setupSupportButton()
+        handleMicRequestIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) {
+            setIntent(intent)
+            handleMicRequestIntent(intent)
+        }
+    }
+
+    private fun handleMicRequestIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) {
+            intent.removeExtra(EXTRA_REQUEST_MIC)
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                closeAfterMicGrant = true
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         updateKeyboardStatus()
+        updateMicPermissionButton()
         refreshStats()
         renderWordsList(etWordSearch.text.toString())
     }
@@ -156,6 +200,28 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSelectKeyboard).setOnClickListener {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showInputMethodPicker()
+        }
+        btnMicPermission.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "✅ إذن الميكروفون مفعّل بالفعل", Toast.LENGTH_SHORT).show()
+            } else {
+                closeAfterMicGrant = false
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        updateMicPermissionButton()
+    }
+
+    private fun updateMicPermissionButton() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            btnMicPermission.text = "✅ إذن الكتابة بالصوت مفعّل"
+            btnMicPermission.setBackgroundResource(R.drawable.bg_pill_active)
+            btnMicPermission.setTextColor(Color.parseColor("#4ADE80"))
+        } else {
+            btnMicPermission.text = "🎤 تفعيل إذن الكتابة بالصوت (الميكروفون)"
+            btnMicPermission.setBackgroundResource(R.drawable.bg_pill_inactive)
+            btnMicPermission.setTextColor(Color.parseColor("#38BDF8"))
         }
     }
 

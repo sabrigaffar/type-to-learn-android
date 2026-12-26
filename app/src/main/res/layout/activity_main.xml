@@ -51,7 +51,7 @@
             android:paddingEnd="10dp"
             android:paddingTop="4dp"
             android:paddingBottom="4dp"
-            android:text="v1.1"
+            android:text="v1.2"
             android:textColor="@color/accent_sky"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -175,6 +175,18 @@
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnMicPermission"
+                        android:layout_width="match_parent"
+                        android:layout_height="40dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_pill_inactive"
+                        android:text="🎤 تفعيل إذن الكتابة بالصوت (الميكروفون)"
+                        android:textColor="@color/accent_sky"
+                        android:textAllCaps="false"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Language Pair Card -->

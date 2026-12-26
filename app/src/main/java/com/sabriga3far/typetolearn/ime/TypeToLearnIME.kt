@@ -1,8 +1,15 @@
 package com.sabriga3far.typetolearn.ime
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -68,6 +75,11 @@ class TypeToLearnIME : InputMethodService() {
     private var btnEmojiSpace: TextView? = null
     private var btnToggleTranslate: TextView? = null
     private var tvLearningChip: TextView? = null
+    private var btnMic: ImageView? = null
+
+    // Voice typing (SpeechRecognizer) state
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isVoiceListening = false
 
     private var lastTranslatedWord: String? = null
     private var lastSpeakLang: String = "en"
@@ -169,6 +181,7 @@ class TypeToLearnIME : InputMethodService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopVoiceTyping(resetChip = false)
         dismissPopups()
         audioPlayer.release()
         imeScope.cancel()
@@ -183,6 +196,7 @@ class TypeToLearnIME : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        stopVoiceTyping(resetChip = false)
         dismissPopups()
     }
 
@@ -239,6 +253,17 @@ class TypeToLearnIME : InputMethodService() {
         view.findViewById<ImageView>(R.id.btnSentenceTranslate)?.setOnClickListener {
             vibrateLight()
             handleTranslateFullSentence()
+        }
+
+        // Voice Typing Mic Button
+        btnMic = view.findViewById(R.id.btnMic)
+        btnMic?.setOnClickListener {
+            vibrateLight()
+            if (isVoiceListening) {
+                stopVoiceTyping(resetChip = true)
+            } else {
+                startVoiceTyping()
+            }
         }
 
         // Quick Settings Shortcut -> opens MainActivity
@@ -520,10 +545,10 @@ class TypeToLearnIME : InputMethodService() {
                 ),
                 // Row 4: Localized bottom bar
                 listOf(
-                    KeySpec("SYMBOLS", label = "?٣٢١", weight = 1.45f, isSpecial = true),
-                    KeySpec("EMOJI", hint = "،", weight = 1.1f, isSpecial = true, iconRes = R.drawable.ic_emoji),
-                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
-                    KeySpec("SPACE", label = "العربية", weight = 4.2f),
+                    KeySpec("SYMBOLS", label = "?٣٢١", weight = 1.4f, isSpecial = true),
+                    KeySpec("EMOJI", hint = "،", weight = 1.25f, isSpecial = true, iconRes = R.drawable.ic_emoji),
+                    KeySpec("GLOBE", weight = 1.2f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("SPACE", label = "العربية", weight = 3.85f),
                     KeySpec(".", label = ".", hint = "؟", weight = 1.05f, isSpecial = true),
                     KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
                 )
@@ -556,10 +581,10 @@ class TypeToLearnIME : InputMethodService() {
                     ),
                     // Row 4
                     listOf(
-                        KeySpec("SYMBOLS", label = "?123", weight = 1.45f, isSpecial = true),
-                        KeySpec("EMOJI", hint = ",", weight = 1.1f, isSpecial = true, iconRes = R.drawable.ic_emoji),
-                        KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
-                        KeySpec("SPACE", label = "QWERTY", weight = 4.2f),
+                        KeySpec("SYMBOLS", label = "?123", weight = 1.4f, isSpecial = true),
+                        KeySpec("EMOJI", hint = ",", weight = 1.25f, isSpecial = true, iconRes = R.drawable.ic_emoji),
+                        KeySpec("GLOBE", weight = 1.2f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                        KeySpec("SPACE", label = "QWERTY", weight = 3.85f),
                         KeySpec(".", label = ".", hint = "?", weight = 1.05f, isSpecial = true),
                         KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
                     )
@@ -578,7 +603,7 @@ class TypeToLearnIME : InputMethodService() {
                 listOf(
                     KeySpec("ABC", label = if (isArabicBase) "أ ب ج" else "ABC", weight = 1.45f, isSpecial = true),
                     KeySpec(if (isArabicBase) "،" else ",", weight = 1.05f, isSpecial = true),
-                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("GLOBE", weight = 1.2f, isSpecial = true, iconRes = R.drawable.ic_globe),
                     KeySpec("SPACE", label = if (isArabicBase) "العربية" else "Space", weight = 4.2f),
                     KeySpec(".", weight = 1.05f, isSpecial = true),
                     KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
@@ -597,7 +622,7 @@ class TypeToLearnIME : InputMethodService() {
                 listOf(
                     KeySpec("ABC", label = if (isArabicBase) "أ ب ج" else "ABC", weight = 1.45f, isSpecial = true),
                     KeySpec("،", weight = 1.05f, isSpecial = true),
-                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("GLOBE", weight = 1.2f, isSpecial = true, iconRes = R.drawable.ic_globe),
                     KeySpec("SPACE", label = if (isArabicBase) "العربية" else "Space", weight = 4.2f),
                     KeySpec(".", weight = 1.05f, isSpecial = true),
                     KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
@@ -653,8 +678,12 @@ class TypeToLearnIME : InputMethodService() {
                 if (spec.iconRes != null) {
                     val iconView = ImageView(this).apply {
                         setImageResource(spec.iconRes)
-                        scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        val pad = if (spec.id == "ENTER") dpToPx(11) else dpToPx(12)
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        val pad = when (spec.id) {
+                            "GLOBE", "EMOJI" -> dpToPx(7)
+                            "ENTER", "BACKSPACE", "SHIFT" -> dpToPx(9)
+                            else -> dpToPx(10)
+                        }
                         setPadding(pad, pad, pad, pad)
                         layoutParams = FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -697,8 +726,8 @@ class TypeToLearnIME : InputMethodService() {
                 if (!spec.hint.isNullOrEmpty()) {
                     val hintView = TextView(this).apply {
                         text = spec.hint
-                        setTextColor(Color.parseColor("#64748B"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         layoutParams = FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.WRAP_CONTENT,
                             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -1069,6 +1098,161 @@ class TypeToLearnIME : InputMethodService() {
                 ic.endBatchEdit()
             }
             updateLearningBanner("الجملة", translated, toLang)
+        }
+    }
+
+
+    // Core Feature 5: Smart Voice Typing (Speaks in your language & translates live if enabled!)
+    private fun startVoiceTyping() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            tvLearningChip?.text = "امنح إذن الميكروفون..."
+            try {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(MainActivity.EXTRA_REQUEST_MIC, true)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {}
+            return
+        }
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            tvLearningChip?.text = "خدمة الصوت غير متاحة على الجهاز"
+            return
+        }
+
+        stopVoiceTyping(resetChip = false)
+
+        val translateActive = storage.isTranslationEnabled && storage.sourceLang != storage.targetLang
+        val listenLangCode = if (translateActive) {
+            storage.sourceLang
+        } else {
+            if (currentMode == LayoutMode.ARABIC) "ar" else "en"
+        }
+        val listenLocale = langCodeToSpeechLocale(listenLangCode)
+
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = recognizer
+
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isVoiceListening = true
+                    updateMicButtonVisual(true)
+                    tvLearningChip?.text = if (listenLangCode == "ar") "🎙️ استمع الآن... تكلّم" else "🎙️ Listening..."
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {
+                    tvLearningChip?.text = "🎙️ جاري المعالجة..."
+                }
+
+                override fun onError(error: Int) {
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH -> "لم أسمع بوضوح، جرّب ثانية"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم التقاط صوت"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تحقق من الإنترنت"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "يلزم إذن الميكروفون"
+                        else -> "تعذر التعرف على الصوت"
+                    }
+                    stopVoiceTyping(resetChip = false)
+                    tvLearningChip?.text = msg
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val spokenText = matches?.firstOrNull()?.trim() ?: ""
+                    stopVoiceTyping(resetChip = false)
+
+                    if (spokenText.isEmpty()) {
+                        tvLearningChip?.text = "لم أسمع بوضوح"
+                        return
+                    }
+
+                    val ic = currentInputConnection ?: return
+                    if (translateActive) {
+                        val sl = storage.sourceLang
+                        val tl = storage.targetLang
+                        tvLearningChip?.text = "جاري ترجمة الصوت..."
+                        imeScope.launch {
+                            val translated = TranslationEngine.translate(spokenText, sl, tl)
+                            ic.commitText("$translated ", 1)
+                            storage.recordTranslation(spokenText, sl, tl, translated)
+                            reverseMap[translated.trim().lowercase()] = spokenText
+                            updateLearningBanner(spokenText.take(18), translated.take(26), tl)
+                        }
+                    } else {
+                        ic.commitText("$spokenText ", 1)
+                        lastTranslatedWord = spokenText
+                        lastSpeakLang = listenLangCode
+                        tvLearningChip?.text = "🎙️ $spokenText"
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+                    if (!partial.isNullOrEmpty()) {
+                        tvLearningChip?.text = "🎙️ $partial"
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLocale)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, listenLocale)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+
+            isVoiceListening = true
+            updateMicButtonVisual(true)
+            tvLearningChip?.text = "🎙️ جاري فتح الميكروفون..."
+            recognizer.startListening(intent)
+        } catch (_: Exception) {
+            stopVoiceTyping(resetChip = false)
+            tvLearningChip?.text = "تعذر تشغيل الميكروفون"
+        }
+    }
+
+    private fun stopVoiceTyping(resetChip: Boolean) {
+        isVoiceListening = false
+        updateMicButtonVisual(false)
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {}
+        speechRecognizer = null
+        if (resetChip) {
+            tvLearningChip?.text = "اكتب واضغط مسافة"
+        }
+    }
+
+    private fun updateMicButtonVisual(listening: Boolean) {
+        btnMic?.apply {
+            setBackgroundResource(if (listening) R.drawable.bg_mic_active else R.drawable.bg_pill_active)
+            setImageResource(if (listening) R.drawable.ic_mic_active else R.drawable.ic_mic)
+        }
+    }
+
+    private fun langCodeToSpeechLocale(lang: String): String {
+        return when (lang) {
+            "ar" -> "ar-EG"
+            "en" -> "en-US"
+            "fr" -> "fr-FR"
+            "de" -> "de-DE"
+            "es" -> "es-ES"
+            "tr" -> "tr-TR"
+            "it" -> "it-IT"
+            "ru" -> "ru-RU"
+            else -> "en-US"
         }
     }
 
