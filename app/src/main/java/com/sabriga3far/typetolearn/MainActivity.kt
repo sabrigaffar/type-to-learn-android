@@ -321,8 +321,7 @@ class MainActivity : AppCompatActivity() {
             .sortedByDescending { it.lastUsed }
 
         if (entries.isEmpty()) {
-            wordsListContainer.addView(createEmptyText("لا توجد كلمات محفوظة بعد.
-ابدأ بالكتابة بالكيبورد لتظهر كلماتك هنا."))
+            wordsListContainer.addView(createEmptyText("لا توجد كلمات محفوظة بعد.\nابدأ بالكتابة بالكيبورد لتظهر كلماتك هنا."))
             return
         }
 
