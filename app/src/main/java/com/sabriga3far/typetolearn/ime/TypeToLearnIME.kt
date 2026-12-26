@@ -2,8 +2,10 @@ package com.sabriga3far.typetolearn.ime
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -15,9 +17,14 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.TextView
+import com.sabriga3far.typetolearn.MainActivity
 import com.sabriga3far.typetolearn.R
 import com.sabriga3far.typetolearn.data.InstantDictionary
 import com.sabriga3far.typetolearn.data.StorageManager
@@ -28,38 +35,128 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class TypeToLearnIME : InputMethodService() {
 
-    private enum class LayoutMode { ARABIC, ARABIC_SHIFT, ENGLISH, ENGLISH_SHIFT, SYMBOLS }
+    private enum class LayoutMode { ARABIC, ENGLISH, ENGLISH_SHIFT, ENGLISH_CAPS, SYMBOLS_1, SYMBOLS_2 }
+
+    private data class KeySpec(
+        val id: String,
+        val label: String = id,
+        val hint: String? = null,
+        val weight: Float = 1f,
+        val isSpecial: Boolean = false,
+        val isAction: Boolean = false,
+        val iconRes: Int? = null
+    )
 
     private lateinit var storage: StorageManager
     private lateinit var audioPlayer: AudioPlayer
     private val imeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var currentMode = LayoutMode.ARABIC
+    private var lastLetterMode = LayoutMode.ARABIC
+    private var isEmojiOpen = false
+    private var selectedEmojiCategory = 0
+
     private var rootView: View? = null
     private var keysContainer: LinearLayout? = null
+    private var emojiPanel: LinearLayout? = null
+    private var emojiCategoryBar: LinearLayout? = null
+    private var emojiGridContainer: LinearLayout? = null
+    private var btnEmojiBack: TextView? = null
+    private var btnEmojiSpace: TextView? = null
     private var btnToggleTranslate: TextView? = null
     private var tvLearningChip: TextView? = null
 
-    private var lastOriginalWord: String? = null
     private var lastTranslatedWord: String? = null
     private var lastSpeakLang: String = "en"
+    private var lastShiftClickTime: Long = 0L
 
     private val reverseMap = mutableMapOf<String, String>()
-    private val backspaceHandler = Handler(Looper.getMainLooper())
+    private val uiHandler = Handler(Looper.getMainLooper())
     private var isBackspaceHeld = false
+
+    // Floating Popups: Key Preview & Long-Press Alternates Strip
+    private var previewPopup: PopupWindow? = null
+    private var previewTextView: TextView? = null
+    private var alternatesPopup: PopupWindow? = null
 
     private val repeatBackspaceRunnable = object : Runnable {
         override fun run() {
             if (isBackspaceHeld) {
                 currentInputConnection?.deleteSurroundingText(1, 0)
-                backspaceHandler.postDelayed(this, 65)
+                uiHandler.postDelayed(this, 65)
             }
         }
     }
+
+    // Long-press alternates (Arabic numbers, hamzas, lam-alef, punctuation & tashkeel; English numbers & punctuation)
+    private val arabicAlternates: Map<String, List<String>> = mapOf(
+        "ض" to listOf("١", "1"),
+        "ص" to listOf("٢", "2"),
+        "ث" to listOf("٣", "3"),
+        "ق" to listOf("٤", "4"),
+        "ف" to listOf("٥", "5", "ڤ"),
+        "غ" to listOf("٦", "6"),
+        "ع" to listOf("٧", "7"),
+        "ه" to listOf("٨", "8", "ة"),
+        "خ" to listOf("٩", "9"),
+        "ح" to listOf("٠", "0"),
+        "ج" to listOf("چ"),
+        "ب" to listOf("پ"),
+        "ا" to listOf("أ", "إ", "آ", "ٱ", "ء"),
+        "ل" to listOf("لا", "لأ", "لإ", "لآ"),
+        "ي" to listOf("ئ", "ى"),
+        "ت" to listOf("ة"),
+        "و" to listOf("ؤ"),
+        "ك" to listOf("گ"),
+        "د" to listOf("ذ"),
+        "ط" to listOf("ظ"),
+        "." to listOf("،", "؟", "!", ":", "؛", "ـ", "َ", "ُ", "ِ", "ّ", "ْ", "ً")
+    )
+
+    private val englishAlternates: Map<String, List<String>> = mapOf(
+        "q" to listOf("1"), "Q" to listOf("1"),
+        "w" to listOf("2"), "W" to listOf("2"),
+        "e" to listOf("3"), "E" to listOf("3"),
+        "r" to listOf("4"), "R" to listOf("4"),
+        "t" to listOf("5"), "T" to listOf("5"),
+        "y" to listOf("6"), "Y" to listOf("6"),
+        "u" to listOf("7"), "U" to listOf("7"),
+        "i" to listOf("8"), "I" to listOf("8"),
+        "o" to listOf("9"), "O" to listOf("9"),
+        "p" to listOf("0"), "P" to listOf("0"),
+        "." to listOf(",", "?", "!", ":", ";", "-", "_", "@", "/")
+    )
+
+    private val emojiCategories: List<Pair<String, List<String>>> = listOf(
+        "😊" to listOf(
+            "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂",
+            "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘",
+            "😋", "😜", "🤪", "🤨", "🧐", "🤓", "😎", "🥳",
+            "😏", "😒", "😞", "😔", "😟", "😕", "😢", "😭",
+            "😤", "😠", "😡", "🤯", "😳", "😱", "😴", "🤔"
+        ),
+        "❤️" to listOf(
+            "👍", "👎", "👏", "🙌", "🤝", "🙏", "✌️", "🤞",
+            "👌", "💪", "👋", "🤚", "✋", "🫶", "❤️", "🧡",
+            "💛", "💚", "💙", "💜", "🖤", "🤍", "💔", "❤️‍🔥",
+            "💕", "💖", "💗", "💯", "💢", "💥", "💫", "💬"
+        ),
+        "🔥" to listOf(
+            "🔥", "✨", "⭐", "🌟", "⚡", "🎉", "🎊", "🎈",
+            "🎁", "🏆", "🥇", "🎯", "🚀", "💡", "📱", "💻",
+            "⌨️", "🖥️", "📌", "📝", "📚", "📖", "🔔", "🔒",
+            "🔑", "☕", "🍵", "🍕", "🍔", "🍓", "🌹", "🌙"
+        ),
+        "✅" to listOf(
+            "✅", "❌", "⭕", "❗", "❓", "‼️", "⚠️", "🚫",
+            "➡️", "⬅️", "⬆️", "⬇️", "🔄", "🔁", "➕", "➖",
+            "✔️", "☑️", "🟢", "🔵", "🟡", "🔴", "🟠", "🟣",
+            "🕐", "📅", "📍", "🏷️", "💎", "👑", "🌍", "🇪🇬"
+        )
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -67,18 +164,26 @@ class TypeToLearnIME : InputMethodService() {
         audioPlayer = AudioPlayer(this)
         refreshReverseMap()
         currentMode = if (storage.sourceLang == "ar") LayoutMode.ARABIC else LayoutMode.ENGLISH
+        lastLetterMode = currentMode
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        dismissPopups()
         audioPlayer.release()
         imeScope.cancel()
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        dismissPopups()
         refreshReverseMap()
         updateToolbarState()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        dismissPopups()
     }
 
     private fun refreshReverseMap() {
@@ -90,6 +195,11 @@ class TypeToLearnIME : InputMethodService() {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
         rootView = view
         keysContainer = view.findViewById(R.id.keysContainer)
+        emojiPanel = view.findViewById(R.id.emojiPanel)
+        emojiCategoryBar = view.findViewById(R.id.emojiCategoryBar)
+        emojiGridContainer = view.findViewById(R.id.emojiGridContainer)
+        btnEmojiBack = view.findViewById(R.id.btnEmojiBack)
+        btnEmojiSpace = view.findViewById(R.id.btnEmojiSpace)
         btnToggleTranslate = view.findViewById(R.id.btnToggleTranslate)
         tvLearningChip = view.findViewById(R.id.tvLearningChip)
 
@@ -98,11 +208,10 @@ class TypeToLearnIME : InputMethodService() {
             vibrateLight()
             storage.isTranslationEnabled = !storage.isTranslationEnabled
             updateToolbarState()
-            val msg = if (storage.isTranslationEnabled) "الترجمة الفورية مفعّلة ✓" else "الترجمة متوقفة ⏸"
-            tvLearningChip?.text = msg
+            tvLearningChip?.text = if (storage.isTranslationEnabled) "الترجمة مفعّلة ✓" else "الترجمة متوقفة ⏸"
         }
 
-        // Tap learning chip -> speak or show info
+        // Tap learning chip -> speak last translated word
         tvLearningChip?.setOnClickListener {
             vibrateLight()
             val word = lastTranslatedWord
@@ -112,7 +221,7 @@ class TypeToLearnIME : InputMethodService() {
         }
 
         // Audio button
-        view.findViewById<TextView>(R.id.btnSpeak)?.setOnClickListener {
+        view.findViewById<ImageView>(R.id.btnSpeak)?.setOnClickListener {
             vibrateLight()
             val toSpeak = lastTranslatedWord ?: getWordBeforeCursor()
             if (!toSpeak.isNullOrEmpty()) {
@@ -121,20 +230,184 @@ class TypeToLearnIME : InputMethodService() {
         }
 
         // Paste & Translate clipboard automatically
-        view.findViewById<TextView>(R.id.btnPasteTranslate)?.setOnClickListener {
+        view.findViewById<ImageView>(R.id.btnPasteTranslate)?.setOnClickListener {
             vibrateLight()
             handlePasteAndTranslate()
         }
 
         // Translate entire sentence before cursor
-        view.findViewById<TextView>(R.id.btnSentenceTranslate)?.setOnClickListener {
+        view.findViewById<ImageView>(R.id.btnSentenceTranslate)?.setOnClickListener {
             vibrateLight()
             handleTranslateFullSentence()
         }
 
+        // Quick Settings Shortcut -> opens MainActivity
+        view.findViewById<ImageView>(R.id.btnSettings)?.setOnClickListener {
+            vibrateLight()
+            dismissPopups()
+            try {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {}
+        }
+
+        // Emoji panel controls
+        btnEmojiBack?.setOnClickListener {
+            vibrateLight()
+            toggleEmojiPanel(false)
+        }
+        btnEmojiSpace?.setOnClickListener {
+            vibrateLight()
+            handleSpaceWithInstantTranslation()
+        }
+        view.findViewById<ImageView>(R.id.btnEmojiBackspace)?.let { setupBackspaceView(it) }
+
+        setupKeyPreviewPopup()
         updateToolbarState()
         renderKeyboard()
         return view
+    }
+
+    private fun setupKeyPreviewPopup() {
+        val tv = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setBackgroundResource(R.drawable.bg_key_preview)
+            minWidth = dpToPx(46)
+            minHeight = dpToPx(52)
+            setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
+        }
+        previewTextView = tv
+        previewPopup = PopupWindow(
+            tv,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            false
+        ).apply {
+            isTouchable = false
+            isClippingEnabled = false
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+    }
+
+    private fun showKeyPreview(anchor: View, text: String) {
+        val popup = previewPopup ?: return
+        val tv = previewTextView ?: return
+        val root = rootView ?: return
+        if (root.windowToken == null) return
+        try {
+            tv.text = text
+            tv.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val loc = IntArray(2)
+            anchor.getLocationInWindow(loc)
+            val x = loc[0] + (anchor.width - tv.measuredWidth) / 2
+            val y = loc[1] - tv.measuredHeight - dpToPx(6)
+            if (popup.isShowing) {
+                popup.update(x, y, tv.measuredWidth, tv.measuredHeight)
+            } else {
+                popup.showAtLocation(root, Gravity.NO_GRAVITY, x, y)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun hideKeyPreview() {
+        try {
+            if (previewPopup?.isShowing == true) {
+                previewPopup?.dismiss()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun showAlternatesStrip(anchor: View, alternates: List<String>) {
+        val root = rootView ?: return
+        if (root.windowToken == null || alternates.isEmpty()) return
+        dismissAlternatesPopup()
+        hideKeyPreview()
+
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setBackgroundResource(R.drawable.bg_popup_strip)
+            setPadding(dpToPx(6), dpToPx(5), dpToPx(6), dpToPx(5))
+        }
+
+        val itemSize = dpToPx(38)
+        for (alt in alternates) {
+            val btn = TextView(this).apply {
+                text = alt
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setBackgroundResource(R.drawable.bg_key_normal)
+                layoutParams = LinearLayout.LayoutParams(itemSize, itemSize).apply {
+                    marginStart = dpToPx(2)
+                    marginEnd = dpToPx(2)
+                }
+                setOnClickListener {
+                    vibrateLight()
+                    commitAlternateText(alt)
+                    dismissAlternatesPopup()
+                }
+            }
+            strip.addView(btn)
+        }
+
+        strip.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+
+        val popup = PopupWindow(
+            strip,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        ).apply {
+            isOutsideTouchable = true
+            isClippingEnabled = false
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        alternatesPopup = popup
+
+        try {
+            val loc = IntArray(2)
+            anchor.getLocationInWindow(loc)
+            val screenWidth = resources.displayMetrics.widthPixels
+            val rawX = loc[0] + (anchor.width - strip.measuredWidth) / 2
+            val clampedX = rawX.coerceIn(dpToPx(8), (screenWidth - strip.measuredWidth - dpToPx(8)).coerceAtLeast(dpToPx(8)))
+            val y = loc[1] - strip.measuredHeight - dpToPx(8)
+            popup.showAtLocation(root, Gravity.NO_GRAVITY, clampedX, y)
+        } catch (_: Exception) {}
+    }
+
+    private fun commitAlternateText(alt: String) {
+        currentInputConnection?.commitText(alt, 1)
+        if (currentMode == LayoutMode.ENGLISH_SHIFT) {
+            currentMode = LayoutMode.ENGLISH
+            renderKeyboard()
+        }
+    }
+
+    private fun dismissAlternatesPopup() {
+        try {
+            if (alternatesPopup?.isShowing == true) {
+                alternatesPopup?.dismiss()
+            }
+        } catch (_: Exception) {}
+        alternatesPopup = null
+    }
+
+    private fun dismissPopups() {
+        hideKeyPreview()
+        dismissAlternatesPopup()
     }
 
     private fun updateToolbarState() {
@@ -148,45 +421,198 @@ class TypeToLearnIME : InputMethodService() {
         }
     }
 
+    private fun toggleEmojiPanel(open: Boolean) {
+        isEmojiOpen = open
+        dismissPopups()
+        if (open) {
+            keysContainer?.visibility = View.GONE
+            emojiPanel?.visibility = View.VISIBLE
+            btnEmojiBack?.text = if (lastLetterMode == LayoutMode.ARABIC) "أ ب ج" else "ABC"
+            btnEmojiSpace?.text = if (lastLetterMode == LayoutMode.ARABIC) "العربية" else "Space"
+            renderEmojiPanel()
+        } else {
+            emojiPanel?.visibility = View.GONE
+            keysContainer?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun renderEmojiPanel() {
+        val catBar = emojiCategoryBar ?: return
+        val grid = emojiGridContainer ?: return
+        catBar.removeAllViews()
+        grid.removeAllViews()
+
+        // Category Tabs
+        emojiCategories.forEachIndexed { idx, (icon, _) ->
+            val tab = TextView(this).apply {
+                text = icon
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setBackgroundResource(if (idx == selectedEmojiCategory) R.drawable.bg_pill_active else R.drawable.bg_toolbar_icon)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = dpToPx(3)
+                    marginEnd = dpToPx(3)
+                }
+                setOnClickListener {
+                    vibrateLight()
+                    selectedEmojiCategory = idx
+                    renderEmojiPanel()
+                }
+            }
+            catBar.addView(tab)
+        }
+
+        // 8-column Emoji Grid
+        val emojis = emojiCategories[selectedEmojiCategory].second
+        val cols = 8
+        val cellHeight = dpToPx(40)
+        var i = 0
+        while (i < emojis.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, cellHeight)
+            }
+            for (c in 0 until cols) {
+                val emojiStr = emojis.getOrNull(i + c)
+                val cell = TextView(this).apply {
+                    text = emojiStr ?: ""
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    if (emojiStr != null) {
+                        setOnClickListener {
+                            vibrateLight()
+                            currentInputConnection?.commitText(emojiStr, 1)
+                        }
+                    }
+                }
+                row.addView(cell)
+            }
+            grid.addView(row)
+            i += cols
+        }
+    }
+
+    private fun buildRowsForCurrentMode(): List<List<KeySpec>> {
+        val isArabicBase = (currentMode == LayoutMode.ARABIC) ||
+            ((currentMode == LayoutMode.SYMBOLS_1 || currentMode == LayoutMode.SYMBOLS_2) && lastLetterMode == LayoutMode.ARABIC)
+
+        return when (currentMode) {
+            LayoutMode.ARABIC -> listOf(
+                // Row 1: Standard Gboard Arabic with ١-٠ long-press hints
+                listOf(
+                    KeySpec("ض", hint = "١"), KeySpec("ص", hint = "٢"), KeySpec("ث", hint = "٣"),
+                    KeySpec("ق", hint = "٤"), KeySpec("ف", hint = "٥"), KeySpec("غ", hint = "٦"),
+                    KeySpec("ع", hint = "٧"), KeySpec("ه", hint = "٨"), KeySpec("خ", hint = "٩"),
+                    KeySpec("ح", hint = "٠"), KeySpec("ج")
+                ),
+                // Row 2: 11 letters
+                listOf(
+                    KeySpec("ش"), KeySpec("س"), KeySpec("ي"), KeySpec("ب"), KeySpec("ل"),
+                    KeySpec("ا", hint = "أ"), KeySpec("ت"), KeySpec("ن"), KeySpec("م"),
+                    KeySpec("ك"), KeySpec("ط")
+                ),
+                // Row 3: Standard Gboard Arabic WITH ذ and د, NO Shift!
+                listOf(
+                    KeySpec("ذ"), KeySpec("ء"), KeySpec("ؤ"), KeySpec("ر"), KeySpec("ى"),
+                    KeySpec("ة"), KeySpec("و"), KeySpec("ز"), KeySpec("ظ"), KeySpec("د"),
+                    KeySpec("BACKSPACE", weight = 1.35f, isSpecial = true, iconRes = R.drawable.ic_backspace)
+                ),
+                // Row 4: Localized bottom bar
+                listOf(
+                    KeySpec("SYMBOLS", label = "?٣٢١", weight = 1.45f, isSpecial = true),
+                    KeySpec("EMOJI", hint = "،", weight = 1.1f, isSpecial = true, iconRes = R.drawable.ic_emoji),
+                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("SPACE", label = "العربية", weight = 4.2f),
+                    KeySpec(".", label = ".", hint = "؟", weight = 1.05f, isSpecial = true),
+                    KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
+                )
+            )
+
+            LayoutMode.ENGLISH, LayoutMode.ENGLISH_SHIFT, LayoutMode.ENGLISH_CAPS -> {
+                val upper = currentMode != LayoutMode.ENGLISH
+                val shiftIcon = if (upper) R.drawable.ic_shift_filled else R.drawable.ic_shift
+                fun k(ch: String, hint: String? = null): KeySpec {
+                    val s = if (upper) ch.uppercase() else ch
+                    return KeySpec(s, label = s, hint = hint)
+                }
+                listOf(
+                    // Row 1: 10 keys with 1-0 long-press hints
+                    listOf(
+                        k("q", "1"), k("w", "2"), k("e", "3"), k("r", "4"), k("t", "5"),
+                        k("y", "6"), k("u", "7"), k("i", "8"), k("o", "9"), k("p", "0")
+                    ),
+                    // Row 2: 9 keys + 0.5f side spacers = exact 10f alignment with Row 1!
+                    listOf(
+                        KeySpec("SPACER", weight = 0.5f),
+                        k("a"), k("s"), k("d"), k("f"), k("g"), k("h"), k("j"), k("k"), k("l"),
+                        KeySpec("SPACER", weight = 0.5f)
+                    ),
+                    // Row 3: 1.5f Shift + 7 letters + 1.5f Backspace = 10f exact alignment!
+                    listOf(
+                        KeySpec("SHIFT", weight = 1.5f, isSpecial = true, iconRes = shiftIcon),
+                        k("z"), k("x"), k("c"), k("v"), k("b"), k("n"), k("m"),
+                        KeySpec("BACKSPACE", weight = 1.5f, isSpecial = true, iconRes = R.drawable.ic_backspace)
+                    ),
+                    // Row 4
+                    listOf(
+                        KeySpec("SYMBOLS", label = "?123", weight = 1.45f, isSpecial = true),
+                        KeySpec("EMOJI", hint = ",", weight = 1.1f, isSpecial = true, iconRes = R.drawable.ic_emoji),
+                        KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                        KeySpec("SPACE", label = "QWERTY", weight = 4.2f),
+                        KeySpec(".", label = ".", hint = "?", weight = 1.05f, isSpecial = true),
+                        KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
+                    )
+                )
+            }
+
+            LayoutMode.SYMBOLS_1 -> listOf(
+                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { KeySpec(it) },
+                listOf("@", "#", "\$", "_", "&", "-", "+", "(", ")", "/").map { KeySpec(it) },
+                listOf(
+                    KeySpec("SYMBOLS_MORE", label = "=\\<", weight = 1.45f, isSpecial = true),
+                    KeySpec("*"), KeySpec("\""), KeySpec("'"), KeySpec(":"), KeySpec(";"),
+                    KeySpec("!"), KeySpec(if (isArabicBase) "؟" else "?"),
+                    KeySpec("BACKSPACE", weight = 1.45f, isSpecial = true, iconRes = R.drawable.ic_backspace)
+                ),
+                listOf(
+                    KeySpec("ABC", label = if (isArabicBase) "أ ب ج" else "ABC", weight = 1.45f, isSpecial = true),
+                    KeySpec(if (isArabicBase) "،" else ",", weight = 1.05f, isSpecial = true),
+                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("SPACE", label = if (isArabicBase) "العربية" else "Space", weight = 4.2f),
+                    KeySpec(".", weight = 1.05f, isSpecial = true),
+                    KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
+                )
+            )
+
+            LayoutMode.SYMBOLS_2 -> listOf(
+                listOf("١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩", "٠").map { KeySpec(it) },
+                listOf("~", "`", "|", "•", "√", "π", "÷", "×", "{", "}").map { KeySpec(it) },
+                listOf(
+                    KeySpec("SYMBOLS", label = "123", weight = 1.45f, isSpecial = true),
+                    KeySpec("["), KeySpec("]"), KeySpec("<"), KeySpec(">"),
+                    KeySpec("%"), KeySpec("^"), KeySpec("="),
+                    KeySpec("BACKSPACE", weight = 1.45f, isSpecial = true, iconRes = R.drawable.ic_backspace)
+                ),
+                listOf(
+                    KeySpec("ABC", label = if (isArabicBase) "أ ب ج" else "ABC", weight = 1.45f, isSpecial = true),
+                    KeySpec("،", weight = 1.05f, isSpecial = true),
+                    KeySpec("GLOBE", weight = 1.05f, isSpecial = true, iconRes = R.drawable.ic_globe),
+                    KeySpec("SPACE", label = if (isArabicBase) "العربية" else "Space", weight = 4.2f),
+                    KeySpec(".", weight = 1.05f, isSpecial = true),
+                    KeySpec("ENTER", weight = 1.45f, isAction = true, iconRes = R.drawable.ic_enter)
+                )
+            )
+        }
+    }
+
     private fun renderKeyboard() {
         val container = keysContainer ?: return
         container.removeAllViews()
 
-        val rows: List<List<String>> = when (currentMode) {
-            LayoutMode.ARABIC -> listOf(
-                listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"),
-                listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"),
-                listOf("⇧", "ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ", "⌫"),
-                listOf("123", "🌐", "،", "SPACE", ".", "↵")
-            )
-            LayoutMode.ARABIC_SHIFT -> listOf(
-                listOf("د", "ذ", "أ", "إ", "آ", "ً", "ٌ", "ٍ", "َ", "ُ", "ِ"),
-                listOf("ش", "س", "ي", "ب", "ل", "أ", "ت", "ن", "م", "ك", "ط"),
-                listOf("⇧", "ئ", "ء", "ؤ", "ر", "لأ", "ى", "ة", "و", "ز", "ظ", "⌫"),
-                listOf("123", "🌐", "؟", "SPACE", "!", "↵")
-            )
-            LayoutMode.ENGLISH -> listOf(
-                listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-                listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-                listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫"),
-                listOf("123", "🌐", ",", "SPACE", ".", "↵")
-            )
-            LayoutMode.ENGLISH_SHIFT -> listOf(
-                listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"),
-                listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"),
-                listOf("⇧", "Z", "X", "C", "V", "B", "N", "M", "⌫"),
-                listOf("123", "🌐", "?", "SPACE", "!", "↵")
-            )
-            LayoutMode.SYMBOLS -> listOf(
-                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-                listOf("@", "#", "\$", "_", "&", "-", "+", "(", ")", "/"),
-                listOf("=", "*", "\"", "'", ":", ";", "!", "?", "⌫"),
-                listOf("ABC", "🌐", ",", "SPACE", ".", "↵")
-            )
-        }
-
-        val keyHeight = dpToPx(47)
-        val marginPx = dpToPx(2.2f)
+        val rows = buildRowsForCurrentMode()
+        val keyHeight = dpToPx(46)
+        val marginPx = dpToPx(2f)
 
         for (rowKeys in rows) {
             val rowLayout = LinearLayout(this).apply {
@@ -195,87 +621,144 @@ class TypeToLearnIME : InputMethodService() {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     keyHeight
                 ).apply {
-                    topMargin = dpToPx(4)
+                    topMargin = dpToPx(5)
                 }
                 gravity = Gravity.CENTER
             }
 
-            for (key in rowKeys) {
-                val weight = when (key) {
-                    "SPACE" -> 4.2f
-                    "⇧", "⌫", "123", "ABC", "↵" -> 1.45f
-                    "🌐" -> 1.2f
-                    else -> 1f
+            for (spec in rowKeys) {
+                if (spec.id == "SPACER") {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spec.weight)
+                    }
+                    rowLayout.addView(spacer)
+                    continue
                 }
 
-                val isAction = key == "↵"
-                val isSpecial = key in setOf("⇧", "⌫", "123", "ABC", "🌐", "،", ",", ".", "؟", "?", "!")
-
-                val keyBtn = TextView(this).apply {
-                    text = when (key) {
-                        "SPACE" -> if (currentMode == LayoutMode.ARABIC || currentMode == LayoutMode.ARABIC_SHIFT) "مسافة" else "Space"
-                        else -> key
-                    }
-                    gravity = Gravity.CENTER
-                    setTextColor(
-                        when {
-                            isAction -> Color.WHITE
-                            key == "⇧" && (currentMode == LayoutMode.ARABIC_SHIFT || currentMode == LayoutMode.ENGLISH_SHIFT) -> Color.parseColor("#38BDF8")
-                            isSpecial -> Color.parseColor("#CBD5E1")
-                            else -> Color.parseColor("#F8FAFC")
-                        }
-                    )
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, when {
-                        key == "SPACE" -> 13f
-                        key in setOf("123", "ABC") -> 12f
-                        key in setOf("⇧", "⌫", "↵", "🌐") -> 17f
-                        else -> 18f
-                    })
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                val keyFrame = FrameLayout(this).apply {
                     setBackgroundResource(
                         when {
-                            isAction -> R.drawable.bg_key_action
-                            isSpecial -> R.drawable.bg_key_special
+                            spec.isAction -> R.drawable.bg_key_action
+                            spec.isSpecial -> R.drawable.bg_key_special
                             else -> R.drawable.bg_key_normal
                         }
                     )
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, spec.weight).apply {
                         leftMargin = marginPx
                         rightMargin = marginPx
                     }
                     isClickable = true
                 }
 
-                if (key == "⌫") {
-                    setupBackspaceKey(keyBtn)
-                } else {
-                    keyBtn.setOnClickListener {
-                        vibrateLight()
-                        handleKeyPress(key)
+                if (spec.iconRes != null) {
+                    val iconView = ImageView(this).apply {
+                        setImageResource(spec.iconRes)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        val pad = if (spec.id == "ENTER") dpToPx(11) else dpToPx(12)
+                        setPadding(pad, pad, pad, pad)
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
                     }
+                    keyFrame.addView(iconView)
+                } else {
+                    val mainLabel = TextView(this).apply {
+                        text = spec.label
+                        gravity = Gravity.CENTER
+                        setTextColor(
+                            when {
+                                spec.isAction -> Color.WHITE
+                                spec.id == "SPACE" -> Color.parseColor("#CBD5E1")
+                                spec.isSpecial -> Color.parseColor("#CBD5E1")
+                                else -> Color.parseColor("#F8FAFC")
+                            }
+                        )
+                        setTextSize(
+                            TypedValue.COMPLEX_UNIT_SP,
+                            when (spec.id) {
+                                "SPACE" -> 13f
+                                "SYMBOLS", "ABC", "SYMBOLS_MORE" -> 12f
+                                else -> 18.5f
+                            }
+                        )
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            Gravity.CENTER
+                        )
+                    }
+                    keyFrame.addView(mainLabel)
                 }
 
-                rowLayout.addView(keyBtn)
+                // Subtle top-right hint (numbers ١-٠ / 1-0, punctuation ؟ / ?, comma ، / ,)
+                if (!spec.hint.isNullOrEmpty()) {
+                    val hintView = TextView(this).apply {
+                        text = spec.hint
+                        setTextColor(Color.parseColor("#64748B"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+                        layoutParams = FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP or Gravity.END
+                        ).apply {
+                            topMargin = dpToPx(2)
+                            marginEnd = dpToPx(3)
+                        }
+                    }
+                    keyFrame.addView(hintView)
+                }
+
+                // Attach touch/click behaviors
+                when (spec.id) {
+                    "BACKSPACE" -> setupBackspaceView(keyFrame)
+                    "EMOJI" -> setupEmojiKeyTouch(keyFrame, spec.hint)
+                    "SPACE", "ENTER", "SHIFT", "SYMBOLS", "SYMBOLS_MORE", "ABC", "GLOBE" -> {
+                        keyFrame.setOnClickListener {
+                            vibrateLight()
+                            handleSpecialKey(spec.id)
+                        }
+                    }
+                    else -> setupCharacterKeyTouch(keyFrame, spec)
+                }
+
+                rowLayout.addView(keyFrame)
             }
             container.addView(rowLayout)
         }
     }
 
-    private fun setupBackspaceKey(keyBtn: TextView) {
-        keyBtn.setOnTouchListener { v, event ->
+    private fun setupEmojiKeyTouch(keyView: View, commaChar: String?) {
+        var longPressed = false
+        val longPressRunnable = Runnable {
+            longPressed = true
+            vibrateLight()
+            if (!commaChar.isNullOrEmpty()) {
+                currentInputConnection?.commitText(commaChar, 1)
+            }
+        }
+        keyView.setOnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
-                    vibrateLight()
-                    handleSmartBackspace()
-                    isBackspaceHeld = true
-                    backspaceHandler.postDelayed(repeatBackspaceRunnable, 420)
+                    longPressed = false
+                    uiHandler.postDelayed(longPressRunnable, 340)
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     v.isPressed = false
-                    isBackspaceHeld = false
-                    backspaceHandler.removeCallbacks(repeatBackspaceRunnable)
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    if (!longPressed) {
+                        vibrateLight()
+                        toggleEmojiPanel(true)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    uiHandler.removeCallbacks(longPressRunnable)
                     true
                 }
                 else -> false
@@ -283,11 +766,100 @@ class TypeToLearnIME : InputMethodService() {
         }
     }
 
-    private fun handleKeyPress(key: String) {
+    private fun setupCharacterKeyTouch(keyView: View, spec: KeySpec) {
+        val alternates = getAlternatesForKey(spec.id)
+        var longPressed = false
+
+        val longPressRunnable = Runnable {
+            if (alternates.isNotEmpty()) {
+                longPressed = true
+                vibrateLight()
+                if (alternates.size == 1) {
+                    hideKeyPreview()
+                    commitAlternateText(alternates[0])
+                } else {
+                    showAlternatesStrip(keyView, alternates)
+                }
+            }
+        }
+
+        keyView.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    longPressed = false
+                    vibrateLight()
+                    if (!spec.isSpecial) {
+                        showKeyPreview(v, spec.label)
+                    }
+                    if (alternates.isNotEmpty()) {
+                        uiHandler.postDelayed(longPressRunnable, 320)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    v.isPressed = false
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    hideKeyPreview()
+                    if (!longPressed) {
+                        commitCharacterKey(spec.id)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    uiHandler.removeCallbacks(longPressRunnable)
+                    hideKeyPreview()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun getAlternatesForKey(keyId: String): List<String> {
+        return when (currentMode) {
+            LayoutMode.ARABIC -> arabicAlternates[keyId] ?: emptyList()
+            LayoutMode.ENGLISH, LayoutMode.ENGLISH_SHIFT, LayoutMode.ENGLISH_CAPS -> englishAlternates[keyId] ?: emptyList()
+            else -> emptyList()
+        }
+    }
+
+    private fun commitCharacterKey(ch: String) {
+        currentInputConnection?.commitText(ch, 1)
+        if (currentMode == LayoutMode.ENGLISH_SHIFT) {
+            currentMode = LayoutMode.ENGLISH
+            renderKeyboard()
+        }
+    }
+
+    private fun setupBackspaceView(keyView: View) {
+        keyView.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    vibrateLight()
+                    handleSmartBackspace()
+                    isBackspaceHeld = true
+                    uiHandler.postDelayed(repeatBackspaceRunnable, 420)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    isBackspaceHeld = false
+                    uiHandler.removeCallbacks(repeatBackspaceRunnable)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun handleSpecialKey(keyId: String) {
         val ic = currentInputConnection ?: return
-        when (key) {
+        when (keyId) {
             "SPACE" -> handleSpaceWithInstantTranslation()
-            "↵" -> {
+            "ENTER" -> {
                 val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
                 if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
                     ic.performEditorAction(action)
@@ -296,40 +868,40 @@ class TypeToLearnIME : InputMethodService() {
                     ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
                 }
             }
-            "⇧" -> {
+            "SHIFT" -> {
+                val now = System.currentTimeMillis()
                 currentMode = when (currentMode) {
-                    LayoutMode.ARABIC -> LayoutMode.ARABIC_SHIFT
-                    LayoutMode.ARABIC_SHIFT -> LayoutMode.ARABIC
                     LayoutMode.ENGLISH -> LayoutMode.ENGLISH_SHIFT
-                    LayoutMode.ENGLISH_SHIFT -> LayoutMode.ENGLISH
-                    LayoutMode.SYMBOLS -> LayoutMode.ENGLISH
+                    LayoutMode.ENGLISH_SHIFT -> {
+                        if (now - lastShiftClickTime < 350) LayoutMode.ENGLISH_CAPS else LayoutMode.ENGLISH
+                    }
+                    LayoutMode.ENGLISH_CAPS -> LayoutMode.ENGLISH
+                    else -> LayoutMode.ENGLISH
                 }
+                lastShiftClickTime = now
                 renderKeyboard()
             }
-            "123" -> {
-                currentMode = LayoutMode.SYMBOLS
+            "SYMBOLS" -> {
+                currentMode = LayoutMode.SYMBOLS_1
+                renderKeyboard()
+            }
+            "SYMBOLS_MORE" -> {
+                currentMode = LayoutMode.SYMBOLS_2
                 renderKeyboard()
             }
             "ABC" -> {
-                currentMode = if (storage.sourceLang == "ar") LayoutMode.ARABIC else LayoutMode.ENGLISH
+                currentMode = lastLetterMode
                 renderKeyboard()
             }
-            "🌐" -> {
-                currentMode = when (currentMode) {
-                    LayoutMode.ARABIC, LayoutMode.ARABIC_SHIFT -> LayoutMode.ENGLISH
-                    else -> LayoutMode.ARABIC
+            "GLOBE" -> {
+                currentMode = if (currentMode == LayoutMode.ARABIC) {
+                    lastLetterMode = LayoutMode.ENGLISH
+                    LayoutMode.ENGLISH
+                } else {
+                    lastLetterMode = LayoutMode.ARABIC
+                    LayoutMode.ARABIC
                 }
                 renderKeyboard()
-            }
-            else -> {
-                ic.commitText(key, 1)
-                if (currentMode == LayoutMode.ENGLISH_SHIFT) {
-                    currentMode = LayoutMode.ENGLISH
-                    renderKeyboard()
-                } else if (currentMode == LayoutMode.ARABIC_SHIFT) {
-                    currentMode = LayoutMode.ARABIC
-                    renderKeyboard()
-                }
             }
         }
     }
@@ -391,7 +963,6 @@ class TypeToLearnIME : InputMethodService() {
     private fun handleSmartBackspace() {
         val ic = currentInputConnection ?: return
 
-        // If user has highlighted text, delete selection normally
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -403,14 +974,11 @@ class TypeToLearnIME : InputMethodService() {
             if (before.isNotEmpty()) {
                 val sl = storage.sourceLang
                 var checkEnd = before.length
-                var trailingSpace = false
                 if (before.endsWith(" ") && before.length >= 2 && isLetterChar(before[before.length - 2])) {
                     checkEnd -= 1
-                    trailingSpace = true
                 }
 
                 if (checkEnd > 0 && isLetterChar(before[checkEnd - 1])) {
-                    // Collect up to 4 word start boundaries backwards (handles "a little", "of course", etc.)
                     val wordStarts = mutableListOf<Int>()
                     var scan = checkEnd
                     repeat(4) {
@@ -424,7 +992,6 @@ class TypeToLearnIME : InputMethodService() {
                         }
                     }
 
-                    // Try longest phrase match first
                     for (i in wordStarts.indices.reversed()) {
                         val st = wordStarts[i]
                         val candidate = before.substring(st, checkEnd).trim()
@@ -436,7 +1003,7 @@ class TypeToLearnIME : InputMethodService() {
                             ic.deleteSurroundingText(charsToDelete, 0)
                             ic.commitText(orig, 1)
                             ic.endBatchEdit()
-                            tvLearningChip?.text = "↩ تمت الإعادة: $orig"
+                            tvLearningChip?.text = "↩ $orig"
                             return
                         }
                     }
@@ -444,7 +1011,6 @@ class TypeToLearnIME : InputMethodService() {
             }
         }
 
-        // Standard single-character deletion
         ic.deleteSurroundingText(1, 0)
     }
 
@@ -466,11 +1032,11 @@ class TypeToLearnIME : InputMethodService() {
         val fromLang = if (isSource) sl else tl
         val toLang = if (isSource) tl else sl
 
-        tvLearningChip?.text = "جاري ترجمة النص الملصق..."
+        tvLearningChip?.text = "جاري الترجمة..."
         imeScope.launch {
             val translated = TranslationEngine.translate(text, fromLang, toLang)
             ic.commitText(translated, 1)
-            updateLearningBanner(text.take(18), translated.take(26), toLang)
+            updateLearningBanner(text.take(16), translated.take(24), toLang)
         }
     }
 
@@ -481,7 +1047,7 @@ class TypeToLearnIME : InputMethodService() {
         val before = ic.getTextBeforeCursor(250, 0)?.toString() ?: ""
         val targetText = if (!selected.isNullOrEmpty()) selected else before.trim()
         if (targetText.isEmpty()) {
-            tvLearningChip?.text = "اكتب جملة أولاً للترجمة السياقية"
+            tvLearningChip?.text = "اكتب جملة أولاً"
             return
         }
 
@@ -491,7 +1057,7 @@ class TypeToLearnIME : InputMethodService() {
         val fromLang = if (isSource) sl else tl
         val toLang = if (isSource) tl else sl
 
-        tvLearningChip?.text = "✨ جاري ترجمة الجملة..."
+        tvLearningChip?.text = "جاري ترجمة الجملة..."
         imeScope.launch {
             val translated = TranslationEngine.translate(targetText, fromLang, toLang)
             if (!selected.isNullOrEmpty()) {
@@ -507,7 +1073,6 @@ class TypeToLearnIME : InputMethodService() {
     }
 
     private fun updateLearningBanner(original: String, translated: String, langCode: String) {
-        lastOriginalWord = original
         lastTranslatedWord = translated
         lastSpeakLang = langCode
         tvLearningChip?.text = "$original ⇄ $translated"
@@ -535,10 +1100,10 @@ class TypeToLearnIME : InputMethodService() {
         try {
             val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(14, VibrationEffect.DEFAULT_AMPLITUDE))
+                vibrator.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(14)
+                vibrator.vibrate(12)
             }
         } catch (_: Exception) {}
     }

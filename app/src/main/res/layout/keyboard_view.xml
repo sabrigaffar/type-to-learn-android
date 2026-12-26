@@ -5,21 +5,21 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="#0B1120"
-    android:paddingTop="6dp"
-    android:paddingBottom="8dp"
-    android:paddingStart="4dp"
-    android:paddingEnd="4dp"
+    android:paddingTop="5dp"
+    android:paddingBottom="7dp"
+    android:paddingStart="3dp"
+    android:paddingEnd="3dp"
     android:layoutDirection="ltr">
 
     <!-- Smart Learning & Control Top Bar -->
     <LinearLayout
         android:id="@+id/topToolbar"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
+        android:layout_height="38dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp"
+        android:paddingStart="3dp"
+        android:paddingEnd="3dp"
         android:layout_marginBottom="4dp">
 
         <!-- Instant Translation ON/OFF Pill -->
@@ -29,83 +29,157 @@
             android:layout_height="30dp"
             android:background="@drawable/bg_pill_active"
             android:gravity="center"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
             android:text="⚡ AR→EN"
             android:textColor="#38BDF8"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
-        <!-- Live Learning Banner (Shows Last Word Pair + Tap to Revert / Inspect) -->
-        <HorizontalScrollView
+        <!-- Live Learning Banner (Centered, Ellipsized, Never Awkwardly Cut) -->
+        <TextView
+            android:id="@+id/tvLearningChip"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="30dp"
             android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
-            android:scrollbars="none"
-            android:fillViewport="true">
-
-            <LinearLayout
-                android:id="@+id/learningStrip"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/tvLearningChip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="30dp"
-                    android:background="@drawable/bg_pill_inactive"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="اكتب واضغط مسافة للترجمة الفورية"
-                    android:textColor="#CBD5E1"
-                    android:textSize="11.5sp"
-                    android:singleLine="true" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            android:layout_marginStart="5dp"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/bg_pill_inactive"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="اكتب واضغط مسافة"
+            android:textColor="#CBD5E1"
+            android:textSize="11.5sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textDirection="anyRtl" />
 
         <!-- Speak Last Word / Sentence -->
-        <TextView
+        <ImageView
             android:id="@+id/btnSpeak"
             android:layout_width="32dp"
             android:layout_height="30dp"
-            android:background="@drawable/bg_pill_inactive"
-            android:gravity="center"
-            android:text="🔊"
-            android:textSize="13sp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:padding="6dp"
+            android:src="@drawable/ic_volume"
+            android:contentDescription="Speak"
             android:layout_marginEnd="4dp" />
 
         <!-- Paste & Translate Clipboard -->
-        <TextView
+        <ImageView
             android:id="@+id/btnPasteTranslate"
             android:layout_width="32dp"
             android:layout_height="30dp"
-            android:background="@drawable/bg_pill_inactive"
-            android:gravity="center"
-            android:text="📋"
-            android:textSize="13sp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:padding="6dp"
+            android:src="@drawable/ic_paste"
+            android:contentDescription="Paste and Translate"
             android:layout_marginEnd="4dp" />
 
         <!-- Translate Full Sentence in Editor -->
-        <TextView
+        <ImageView
             android:id="@+id/btnSentenceTranslate"
             android:layout_width="32dp"
             android:layout_height="30dp"
-            android:background="@drawable/bg_pill_inactive"
-            android:gravity="center"
-            android:text="✨"
-            android:textSize="13sp" />
+            android:background="@drawable/bg_toolbar_icon"
+            android:padding="6dp"
+            android:src="@drawable/ic_translate"
+            android:contentDescription="Translate Sentence"
+            android:layout_marginEnd="4dp" />
+
+        <!-- Quick Settings Shortcut -->
+        <ImageView
+            android:id="@+id/btnSettings"
+            android:layout_width="32dp"
+            android:layout_height="30dp"
+            android:background="@drawable/bg_toolbar_icon"
+            android:padding="6dp"
+            android:src="@drawable/ic_settings"
+            android:contentDescription="Settings" />
     </LinearLayout>
 
-    <!-- Dynamic Keys Container (4 Rows Built Programmatically) -->
+    <!-- Dynamic Keys Container (Letters / Symbols) -->
     <LinearLayout
         android:id="@+id/keysContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical" />
+
+    <!-- Built-in Emoji Picker Panel (Same height footprint as keyboard) -->
+    <LinearLayout
+        android:id="@+id/emojiPanel"
+        android:layout_width="match_parent"
+        android:layout_height="204dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <!-- Category Tabs -->
+        <LinearLayout
+            android:id="@+id/emojiCategoryBar"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:layout_marginBottom="4dp" />
+
+        <!-- Scrollable Emoji Grid -->
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/emojiGridContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+
+        <!-- Emoji Bottom Bar (Return to ABC + Space + Backspace) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="4dp">
+
+            <TextView
+                android:id="@+id/btnEmojiBack"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.8"
+                android:background="@drawable/bg_key_special"
+                android:gravity="center"
+                android:text="أ ب ج"
+                android:textColor="#38BDF8"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:layout_marginEnd="4dp" />
+
+            <TextView
+                android:id="@+id/btnEmojiSpace"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="4.5"
+                android:background="@drawable/bg_key_normal"
+                android:gravity="center"
+                android:text="مسافة"
+                android:textColor="#CBD5E1"
+                android:textSize="13sp"
+                android:layout_marginEnd="4dp" />
+
+            <ImageView
+                android:id="@+id/btnEmojiBackspace"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.8"
+                android:background="@drawable/bg_key_special"
+                android:padding="10dp"
+                android:src="@drawable/ic_backspace"
+                android:contentDescription="Backspace" />
+        </LinearLayout>
+    </LinearLayout>
 
 </LinearLayout>
