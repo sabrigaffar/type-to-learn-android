@@ -1744,7 +1744,7 @@ class TypeToLearnIME : InputMethodService() {
 
             val sl = storage.sourceLang
             val tl = storage.targetLang
-            val looksSource = InstantDictionary.looksLikeLang(msg, sl)
+            val looksSource = isPredominantlyLang(msg, sl)
             val fromLang = if (looksSource) sl else tl
             val toLang = if (looksSource) tl else sl
             chatCurrentLang = fromLang
@@ -1865,6 +1865,22 @@ class TypeToLearnIME : InputMethodService() {
             popup.showAtLocation(root, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, yOffset)
         } catch (_: Exception) {
             dismissChatReaderPopup()
+        }
+    }
+
+    private fun isPredominantlyLang(text: String, lang: String): Boolean {
+        return when (lang) {
+            "ar", "fa", "ur" -> {
+                val arCount = text.count { it in '\u0600'..'\u06FF' }
+                val latinCount = text.count { it in 'a'..'z' || it in 'A'..'Z' }
+                arCount > latinCount
+            }
+            "ru" -> {
+                val ruCount = text.count { it in '\u0400'..'\u04FF' }
+                val latinCount = text.count { it in 'a'..'z' || it in 'A'..'Z' }
+                ruCount > latinCount
+            }
+            else -> InstantDictionary.looksLikeLang(text, lang)
         }
     }
 
