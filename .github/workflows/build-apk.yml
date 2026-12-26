@@ -30,10 +30,10 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p release-output
-          cp app/build/outputs/apk/debug/app-debug.apk release-output/TypeToLearn-Keyboard-v1.0.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-output/TypeToLearn-Keyboard-v1.1.0.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TypeToLearn-Keyboard-v1.0.0-APK
-          path: release-output/TypeToLearn-Keyboard-v1.0.0.apk
+          name: TypeToLearn-Keyboard-v1.1.0-APK
+          path: release-output/TypeToLearn-Keyboard-v1.1.0.apk
